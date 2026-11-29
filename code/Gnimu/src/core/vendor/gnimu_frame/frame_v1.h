@@ -2,8 +2,9 @@
 // Copyright 2026 Chris Halstead
 // SPDX-License-Identifier: Apache-2.0
 
-// Reference encoder and decoder for the Gnimu frame, v1. Plain C++11 with no
-// Arduino or platform dependencies, so it builds in firmware and in host tests.
+// Reference encoder and decoder for the Gnimu protocol frame, v1. Plain
+// C++11 with no Arduino or platform dependencies, so it builds in firmware and
+// in host tests.
 // The layout itself (offsets, types, scales) is in layout_v1.h, which is
 // generated from spec/frame-v1.json.
 

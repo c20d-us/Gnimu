@@ -39,11 +39,11 @@ constexpr BleProfile kGnimuFrameProfile = {
     },
 };
 
-// The Gnimu frame, v1 (Gnimu-protocol, docs/frame.md): one 140-byte frame per
-// GNSS epoch, filling the GNSS, IMU and power blocks. This class converts
-// Gnimu's units and decides the valid bits; the vendored reference encoder
-// does the layout, scaling, rounding and saturation. Pure - no hardware - so
-// it's host-testable; App hands the encoded frame to BLE.
+// The Gnimu protocol frame, v1 (Gnimu-protocol, docs/frame.md): one 140-byte
+// frame per GNSS epoch, filling the GNSS, IMU and power blocks. This class
+// converts Gnimu's units and decides the valid bits; the vendored reference
+// encoder does the layout, scaling, rounding and saturation. Pure - no
+// hardware - so it's host-testable; App hands the encoded frame to BLE.
 class GnimuFrameProtocol {
  public:
   static constexpr bool kUsesImu = true;

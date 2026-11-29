@@ -28,7 +28,7 @@ static_assert(config::kBleTxPowerDbm >= -12 && config::kBleTxPowerDbm <= 9 &&
 constexpr esp_power_level_t kTxPower =
     static_cast<esp_power_level_t>((config::kBleTxPowerDbm + 12) / 3);
 
-// Room for the 140-byte Gnimu frame and more; iOS asks for 185.
+// Room for the 140-byte Gnimu protocol frame and more; iOS asks for 185.
 constexpr uint16_t kLocalMtu = 247;
 
 constexpr char kDeviceInfoUuid[] = "0000180a-0000-1000-8000-00805f9b34fb";

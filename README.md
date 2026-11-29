@@ -23,7 +23,7 @@ I originally started this project as a streaming GNSS+IMU telemetry source for u
 
 I pronounce the project name as "nigh-mew," though I have no strong opinion on how anyone else should pronounce it.
 > [!NOTE]
-> **Two protocols.** A build streams one of two protocols, chosen when it's built: the RaceBox data protocol (the default), or the [Gnimu protocol](docs/gnimu-protocol.md), a purpose-built, open telemetry format for the Gnimu family of devices, specified in [Gnimu-protocol](https://github.com/c20d-us/Gnimu-protocol). Gnimu frame v1 is still in progress. [RaceChrono DIY](https://github.com/aollin/racechrono-ble-diy-device) is the next protocol I intend to implement.
+> **Two protocols.** A build streams one of two protocols, chosen when it's built: the RaceBox data protocol (the default), or the [Gnimu protocol](docs/gnimu-protocol.md), a purpose-built, open telemetry format for the Gnimu family of devices, specified in [Gnimu-protocol](https://github.com/c20d-us/Gnimu-protocol). Gnimu protocol frame v1 is still in progress. [RaceChrono DIY](https://github.com/aollin/racechrono-ble-diy-device) is the next protocol I intend to implement.
 
 > [!NOTE]
 > **The advertised name.** The device advertises as `Gnimu-RB` (RaceBox builds) or `Gnimu` (Gnimu-protocol builds), followed by a device-unique 10-digit ID. Some apps pick devices out of a BLE scan by the name they expect; if the app you use does this, you'll need to set `kBleNamePrefix` and `kBleManufacturer` appropriately in [`Config.h`](code/Gnimu/Config.h) or the app will not see the device.

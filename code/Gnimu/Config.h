@@ -56,8 +56,8 @@ constexpr unsigned kConstellationCount = 2;
 constexpr int kBleTxPowerDbm = -12;
 // Advertised name is "<prefix> <10-digit device ID>"; the prefix is also the
 // Device Information model string. Each protocol sets its own default
-// (Gnimu-RB for RaceBox, Gnimu for the Gnimu frame). Some apps pick devices
-// out of a scan by the name they expect, so to use another, replace
+// (Gnimu-RB for RaceBox, Gnimu for the Gnimu protocol frame). Some apps pick
+// devices out of a scan by the name they expect, so to use another, replace
 // kProtocolNamePrefix below with a string, e.g. "MyGnimu". Up to 20 characters.
 constexpr const char* kBleNamePrefix = kProtocolNamePrefix;
 // Device Information manufacturer string.

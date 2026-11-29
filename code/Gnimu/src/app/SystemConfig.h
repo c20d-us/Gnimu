@@ -21,8 +21,9 @@ namespace config {
 
 constexpr uint8_t kGnssDynamicModel = 4; // u-blox dynamic model 4 = automotive
 
-// Below this ground speed the Gnimu frame marks heading invalid: heading of
-// motion comes from the velocity, so it wanders when there's too little of it.
+// Below this ground speed the Gnimu protocol frame marks heading invalid:
+// heading of motion comes from the velocity, so it wanders when there's too
+// little of it.
 constexpr float kGnssHeadingMinKmh = 5.0f;
 
 // The baud rate the receiver is switched to and run at. Higher than 115200
