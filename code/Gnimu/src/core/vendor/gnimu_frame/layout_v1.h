@@ -10,21 +10,26 @@ namespace gnimu_frame {
 namespace v1 {
 
 constexpr uint8_t kSpecVersion = 1;
-constexpr size_t kFrameBytes = 140;
-constexpr uint8_t kFieldCount = 52;
+constexpr size_t kFrameBytes = 115;
+constexpr uint8_t kFieldCount = 48;
 
 // Header
 constexpr size_t kDeviceTimeMsOffset = 0;
 constexpr size_t kSequenceOffset = 4;
-constexpr size_t kSpecVersionOffset = 5;
-constexpr size_t kCapabilitiesOffset = 6;
-constexpr size_t kStateOffset = 7;
+constexpr size_t kStateOffset = 5;
 
-// Blocks: each starts with its valid mask
-constexpr size_t kGnssMaskOffset = 8;  // 2 bytes
-constexpr size_t kImuMaskOffset = 56;  // 1 bytes
-constexpr size_t kVehicleMaskOffset = 71;  // 4 bytes
-constexpr size_t kPowerMaskOffset = 133;  // 1 bytes
+// Blocks
+constexpr size_t kGnssOffset = 6;  // 46 bytes
+constexpr size_t kImuOffset = 52;  // 12 bytes
+constexpr size_t kVehicleOffset = 64;  // 47 bytes
+constexpr size_t kPowerOffset = 111;  // 4 bytes
+
+enum class Block : uint8_t {
+  Gnss = 0,
+  Imu = 1,
+  Vehicle = 2,
+  Power = 3,
+};
 
 enum class Type : uint8_t { U8, I16, U16, I32, F64 };
 
@@ -43,7 +48,7 @@ enum class Field : uint8_t {
   Satellites = 10,
   UtcTimestamp = 11,
   TimeAccuracy = 12,
-  GnssEpochAge = 13,
+  GnssTimeOfWeek = 13,
   AccelX = 14,
   AccelY = 15,
   AccelZ = 16,
@@ -75,78 +80,69 @@ enum class Field : uint8_t {
   WheelSpeedRl = 42,
   WheelSpeedRr = 43,
   Gear = 44,
-  Aux1 = 45,
-  Aux2 = 46,
-  Aux3 = 47,
-  Aux4 = 48,
-  SupplyVoltage = 49,
-  BatteryCharge = 50,
-  Charging = 51,
+  SupplyVoltage = 45,
+  BatteryCharge = 46,
+  Charging = 47,
 };
 
-// scale 0: no fixed scale (aux fields, defined by the device's schema).
-// A field's valid bit is bit `bit` of its block's mask, at `maskOffset`.
+// `bit` is the field's bit in its block's fill mask, in the schema.
 struct FieldInfo {
   uint8_t offset;
   Type type;
   uint16_t scale;
-  uint8_t maskOffset;
+  Block block;
   uint8_t bit;
 };
 
 constexpr FieldInfo kFields[kFieldCount] = {
-    {10, Type::F64, 1, 8, 0},  // latitude
-    {18, Type::F64, 1, 8, 1},  // longitude
-    {26, Type::I32, 1000, 8, 2},  // altitude_msl
-    {30, Type::U16, 100, 8, 3},  // ground_speed
-    {32, Type::U16, 100, 8, 4},  // heading
-    {34, Type::U16, 1000, 8, 5},  // horizontal_accuracy
-    {36, Type::U16, 1000, 8, 6},  // vertical_accuracy
-    {38, Type::U8, 10, 8, 7},  // speed_accuracy
-    {39, Type::U8, 10, 8, 8},  // pdop
-    {40, Type::U8, 1, 8, 9},  // fix_type
-    {41, Type::U8, 1, 8, 10},  // satellites
-    {42, Type::F64, 1, 8, 11},  // utc_timestamp
-    {50, Type::U16, 1, 8, 12},  // time_accuracy
-    {52, Type::U16, 1, 8, 13},  // gnss_epoch_age
-    {57, Type::I16, 1000, 56, 0},  // accel_x
-    {59, Type::I16, 1000, 56, 1},  // accel_y
-    {61, Type::I16, 1000, 56, 2},  // accel_z
-    {63, Type::I16, 10, 56, 3},  // roll_rate
-    {65, Type::I16, 10, 56, 4},  // pitch_rate
-    {67, Type::I16, 10, 56, 5},  // yaw_rate
-    {75, Type::I16, 1, 71, 0},  // engine_speed
-    {77, Type::I16, 10, 71, 1},  // throttle_position
-    {79, Type::I16, 10, 71, 2},  // accelerator_pedal
-    {81, Type::I16, 10, 71, 3},  // vehicle_speed
-    {83, Type::I16, 10, 71, 4},  // coolant_temp
-    {85, Type::I16, 10, 71, 5},  // intake_air_temp
-    {87, Type::I16, 10, 71, 6},  // ambient_temp
-    {89, Type::I16, 10, 71, 7},  // oil_temp
-    {91, Type::I16, 10, 71, 8},  // transmission_temp
-    {93, Type::I16, 10, 71, 9},  // charge_air_cooler_temp
-    {95, Type::I16, 10, 71, 10},  // oil_pressure
-    {97, Type::I16, 10, 71, 11},  // boost
-    {99, Type::U8, 1, 71, 12},  // fuel_level
-    {100, Type::I16, 1, 71, 13},  // brake_pressure
-    {102, Type::U8, 1, 71, 14},  // brake_switch
-    {103, Type::U8, 1, 71, 15},  // clutch_switch
-    {104, Type::I16, 10, 71, 16},  // steering_angle
-    {106, Type::I16, 10, 71, 17},  // car_yaw_rate
-    {108, Type::I16, 1000, 71, 18},  // car_lateral_accel
-    {110, Type::I16, 1000, 71, 19},  // car_longitudinal_accel
-    {112, Type::I16, 10, 71, 20},  // wheel_speed_fl
-    {114, Type::I16, 10, 71, 21},  // wheel_speed_fr
-    {116, Type::I16, 10, 71, 22},  // wheel_speed_rl
-    {118, Type::I16, 10, 71, 23},  // wheel_speed_rr
-    {120, Type::I16, 1, 71, 24},  // gear
-    {122, Type::I16, 0, 71, 25},  // aux_1
-    {124, Type::I16, 0, 71, 26},  // aux_2
-    {126, Type::I16, 0, 71, 27},  // aux_3
-    {128, Type::I16, 0, 71, 28},  // aux_4
-    {134, Type::U16, 100, 133, 0},  // supply_voltage
-    {136, Type::U8, 1, 133, 1},  // battery_charge
-    {137, Type::U8, 1, 133, 2},  // charging
+    {6, Type::F64, 1, Block::Gnss, 0},  // latitude
+    {14, Type::F64, 1, Block::Gnss, 1},  // longitude
+    {22, Type::I32, 1000, Block::Gnss, 2},  // altitude_msl
+    {26, Type::U16, 100, Block::Gnss, 3},  // ground_speed
+    {28, Type::U16, 100, Block::Gnss, 4},  // heading
+    {30, Type::U16, 1000, Block::Gnss, 5},  // horizontal_accuracy
+    {32, Type::U16, 1000, Block::Gnss, 6},  // vertical_accuracy
+    {34, Type::U8, 10, Block::Gnss, 7},  // speed_accuracy
+    {35, Type::U8, 10, Block::Gnss, 8},  // pdop
+    {36, Type::U8, 1, Block::Gnss, 9},  // fix_type
+    {37, Type::U8, 1, Block::Gnss, 10},  // satellites
+    {38, Type::F64, 1, Block::Gnss, 11},  // utc_timestamp
+    {46, Type::U16, 1, Block::Gnss, 12},  // time_accuracy
+    {48, Type::I32, 1, Block::Gnss, 13},  // gnss_time_of_week
+    {52, Type::I16, 1000, Block::Imu, 0},  // accel_x
+    {54, Type::I16, 1000, Block::Imu, 1},  // accel_y
+    {56, Type::I16, 1000, Block::Imu, 2},  // accel_z
+    {58, Type::I16, 10, Block::Imu, 3},  // roll_rate
+    {60, Type::I16, 10, Block::Imu, 4},  // pitch_rate
+    {62, Type::I16, 10, Block::Imu, 5},  // yaw_rate
+    {64, Type::I16, 1, Block::Vehicle, 0},  // engine_speed
+    {66, Type::I16, 10, Block::Vehicle, 1},  // throttle_position
+    {68, Type::I16, 10, Block::Vehicle, 2},  // accelerator_pedal
+    {70, Type::I16, 10, Block::Vehicle, 3},  // vehicle_speed
+    {72, Type::I16, 10, Block::Vehicle, 4},  // coolant_temp
+    {74, Type::I16, 10, Block::Vehicle, 5},  // intake_air_temp
+    {76, Type::I16, 10, Block::Vehicle, 6},  // ambient_temp
+    {78, Type::I16, 10, Block::Vehicle, 7},  // oil_temp
+    {80, Type::I16, 10, Block::Vehicle, 8},  // transmission_temp
+    {82, Type::I16, 10, Block::Vehicle, 9},  // charge_air_cooler_temp
+    {84, Type::I16, 10, Block::Vehicle, 10},  // oil_pressure
+    {86, Type::I16, 10, Block::Vehicle, 11},  // boost
+    {88, Type::U8, 1, Block::Vehicle, 12},  // fuel_level
+    {89, Type::I16, 1, Block::Vehicle, 13},  // brake_pressure
+    {91, Type::U8, 1, Block::Vehicle, 14},  // brake_switch
+    {92, Type::U8, 1, Block::Vehicle, 15},  // clutch_switch
+    {93, Type::I16, 10, Block::Vehicle, 16},  // steering_angle
+    {95, Type::I16, 10, Block::Vehicle, 17},  // car_yaw_rate
+    {97, Type::I16, 1000, Block::Vehicle, 18},  // car_lateral_accel
+    {99, Type::I16, 1000, Block::Vehicle, 19},  // car_longitudinal_accel
+    {101, Type::I16, 10, Block::Vehicle, 20},  // wheel_speed_fl
+    {103, Type::I16, 10, Block::Vehicle, 21},  // wheel_speed_fr
+    {105, Type::I16, 10, Block::Vehicle, 22},  // wheel_speed_rl
+    {107, Type::I16, 10, Block::Vehicle, 23},  // wheel_speed_rr
+    {109, Type::I16, 1, Block::Vehicle, 24},  // gear
+    {111, Type::U16, 100, Block::Power, 0},  // supply_voltage
+    {113, Type::U8, 1, Block::Power, 1},  // battery_charge
+    {114, Type::U8, 1, Block::Power, 2},  // charging
 };
 
 }  // namespace v1

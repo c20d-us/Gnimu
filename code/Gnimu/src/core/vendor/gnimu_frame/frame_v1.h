@@ -22,12 +22,12 @@ namespace v1 {
 
 inline const FieldInfo &info(Field f) { return kFields[static_cast<uint8_t>(f)]; }
 
-// Capability bits for the header: the blocks the device fills, whatever it has
-// right now (the blocks' valid masks say that).
-constexpr uint8_t kCapGnss = 1;
-constexpr uint8_t kCapImu = 2;
-constexpr uint8_t kCapVehicle = 4;
-constexpr uint8_t kCapPower = 8;
+// The header's device state.
+constexpr uint8_t kStateUnknown = 0;
+constexpr uint8_t kStateStarting = 1;
+constexpr uint8_t kStateRunning = 2;
+constexpr uint8_t kStateWaiting = 3;
+constexpr uint8_t kStateFault = 4;
 
 namespace detail {
 
@@ -50,17 +50,6 @@ inline size_t width(Type t) {
     case Type::F64: return 8;
   }
   return 0;
-}
-
-// A field's valid bit: bit n of its block's little-endian mask is bit n % 8
-// of the mask's byte n / 8.
-inline void setValid(uint8_t *frame, const FieldInfo &fi) {
-  uint8_t &b = frame[fi.maskOffset + fi.bit / 8];
-  b = static_cast<uint8_t>(b | (1u << (fi.bit % 8)));
-}
-
-inline bool isValid(const uint8_t *frame, const FieldInfo &fi) {
-  return ((frame[fi.maskOffset + fi.bit / 8] >> (fi.bit % 8)) & 1u) != 0;
 }
 
 inline double minOf(Type t) {
@@ -87,21 +76,18 @@ inline double roundHalfAway(double x) { return x >= 0 ? floor(x + 0.5) : -floor(
 }  // namespace detail
 
 // Builds one frame. Call begin(), set the fields the device has, then finish().
-// Fields that aren't set are sent as 0 with their valid bit clear.
+// Fields that aren't set are sent as 0.
 class Encoder {
  public:
-  void begin(int32_t deviceTimeMs, uint8_t sequence, uint8_t capabilities, uint8_t state) {
+  void begin(int32_t deviceTimeMs, uint8_t sequence, uint8_t state) {
     memset(bytes_, 0, sizeof(bytes_));
     detail::putLe(bytes_ + kDeviceTimeMsOffset, static_cast<uint32_t>(deviceTimeMs), 4);
     bytes_[kSequenceOffset] = sequence;
-    bytes_[kSpecVersionOffset] = kSpecVersion;
-    bytes_[kCapabilitiesOffset] = capabilities;
     bytes_[kStateOffset] = state;
   }
 
   // Sets a field from a value in the units the spec lists: multiplied by the
   // field's scale, rounded half away from zero, and saturated to its type.
-  // Aux fields have no fixed scale, so the value is taken as raw.
   void set(Field f, double value) {
     const FieldInfo &fi = info(f);
     if (fi.type == Type::F64) {
@@ -109,17 +95,16 @@ class Encoder {
       memcpy(&u, &value, sizeof(u));
       detail::putLe(bytes_ + fi.offset, u, 8);
     } else {
-      double raw = detail::roundHalfAway(fi.scale ? value * fi.scale : value);
+      double raw = detail::roundHalfAway(value * fi.scale);
       if (raw < detail::minOf(fi.type)) raw = detail::minOf(fi.type);
       if (raw > detail::maxOf(fi.type)) raw = detail::maxOf(fi.type);
       const int64_t r = static_cast<int64_t>(raw);
       detail::putLe(bytes_ + fi.offset, static_cast<uint64_t>(r), detail::width(fi.type));
     }
-    detail::setValid(bytes_, fi);
   }
 
-  // Returns the finished frame, kFrameBytes long. The valid masks are written
-  // as fields are set, so there's nothing left to do; this is the read point.
+  // Returns the finished frame, kFrameBytes long. Fields are written as
+  // they're set, so there's nothing left to do; this is the read point.
   const uint8_t *finish() const { return bytes_; }
 
  private:
@@ -135,13 +120,9 @@ class Decoder {
     return static_cast<int32_t>(static_cast<uint32_t>(detail::getLe(p_ + kDeviceTimeMsOffset, 4)));
   }
   uint8_t sequence() const { return p_[kSequenceOffset]; }
-  uint8_t specVersion() const { return p_[kSpecVersionOffset]; }
-  uint8_t capabilities() const { return p_[kCapabilitiesOffset]; }
   uint8_t state() const { return p_[kStateOffset]; }
-  bool valid(Field f) const { return detail::isValid(p_, info(f)); }
 
-  // The field in the spec's units (raw for aux fields). Only meaningful when
-  // valid(f); an invalid field reads 0.
+  // The field in the spec's units. A field the device doesn't have reads 0.
   double value(Field f) const {
     const FieldInfo &fi = info(f);
     const uint64_t u = detail::getLe(p_ + fi.offset, detail::width(fi.type));
@@ -156,7 +137,7 @@ class Decoder {
       case Type::I32: raw = static_cast<int32_t>(static_cast<uint32_t>(u)); break;
       default: raw = static_cast<double>(u); break;
     }
-    return fi.scale ? raw / fi.scale : raw;
+    return raw / fi.scale;
   }
 
  private:

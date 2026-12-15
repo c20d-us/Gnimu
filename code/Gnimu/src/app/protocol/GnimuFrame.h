@@ -39,11 +39,11 @@ constexpr BleProfile kGnimuFrameProfile = {
     },
 };
 
-// The Gnimu protocol frame, v1 (Gnimu-protocol, docs/frame.md): one 140-byte
+// The Gnimu protocol frame, v1 (Gnimu-protocol, docs/frame.md): one 115-byte
 // frame per GNSS epoch, filling the GNSS, IMU and power blocks. This class
-// converts Gnimu's units and decides the valid bits; the vendored reference
-// encoder does the layout, scaling, rounding and saturation. Pure - no
-// hardware - so it's host-testable; App hands the encoded frame to BLE.
+// converts Gnimu's units and decides which fields are sent as 0; the vendored
+// reference encoder does the layout, scaling, rounding and saturation. Pure -
+// no hardware - so it's host-testable; App hands the encoded frame to BLE.
 class GnimuFrameProtocol {
  public:
   static constexpr bool kUsesImu = true;
@@ -80,15 +80,15 @@ class GnimuFrameProtocol {
   // Bytes the client wrote: none can arrive without a writable characteristic.
   void onRx(const uint8_t*, size_t) {}
 
-  // `battery` is nullptr on boards without one, which also leaves the power
-  // block out of the capabilities. `nowUs` is the platform clock at sending.
+  // `battery` is nullptr on boards without one, which leaves the power block
+  // empty. `nowUs` is the platform clock at sending.
   void encode(const GnssEpoch& e, const ImuSample& imu, const BatteryStatus* battery, bool usbPresent,
               uint64_t nowUs, Packet& out) {
     using namespace gnimu_frame::v1;
-    const uint8_t caps = kCapGnss | kCapImu | (battery ? kCapPower : 0);
     Encoder f;
     // Device time wraps at 2^31 ms, as the spec says; the cast is that wrap.
-    f.begin(static_cast<int32_t>(static_cast<uint32_t>(nowUs / 1000)), sequence_++, caps, kStateRunning);
+    // BLE only runs in the Running state, so every frame says so.
+    f.begin(static_cast<int32_t>(static_cast<uint32_t>(nowUs / 1000)), sequence_++, kStateRunning);
 
     // A solution, fix or not: these describe it either way.
     f.set(Field::HorizontalAccuracy, e.hAccMm / 1000.0);
@@ -96,7 +96,10 @@ class GnimuFrameProtocol {
     f.set(Field::Pdop, e.pDop / 100.0);
     f.set(Field::FixType, e.fixType);
     f.set(Field::Satellites, e.numSv);
-    f.set(Field::GnssEpochAge, (static_cast<double>(nowUs) - static_cast<double>(e.arrivalUs)) / 1000.0);
+
+    // GPS time is known before the leap seconds are, so this comes ahead of
+    // UTC. Before it, the receiver's iTOW counts from an arbitrary start.
+    if (e.validTime) f.set(Field::GnssTimeOfWeek, e.iTowMs);
 
     // gnssFixOK is a separate bit from the fix type, and both must agree.
     if (e.fixType >= 2 && e.fixType <= 4 && e.gnssFixOk) {
@@ -145,8 +148,6 @@ class GnimuFrameProtocol {
   }
 
  private:
-  // BLE only runs in the Running state, so every frame says so.
-  static constexpr uint8_t kStateRunning = 2;
   static constexpr double kMmPerSToKmh = 0.0036;
   static constexpr double kStandardGravity = 9.80665;
   static constexpr double kRadToDeg = 57.29577951308232;

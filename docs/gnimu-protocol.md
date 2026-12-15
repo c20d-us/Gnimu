@@ -18,28 +18,23 @@ If a phone has connected to the same board running the other protocol, turn its 
 
 ## What Gnimu sends
 
-**One frame per GNSS epoch,** sent as soon as the receiver's solution arrives, so the frame rate is the navigation rate (20 Hz by default). A receiver without a fix still produces a solution every period, so frames keep coming before the first fix; the fix type and the GNSS valid bits show that there isn't one yet.
+**One frame per GNSS epoch,** sent as soon as the receiver's solution arrives, so the frame rate is the navigation rate (20 Hz by default). A receiver without a fix still produces a solution every period, so frames keep coming before the first fix; the fix type shows that there isn't one yet.
 
 | Header field | Gnimu sends |
 |---|---|
 | Device time | ms since boot |
-| Capabilities | `11` (GNSS, IMU, power) on the XIAO nRF52840; `3` (GNSS, IMU) on the ESP32, which has no battery |
 | State | Always `2` (running): BLE only runs in the Running state |
 
-**Which fields are valid when:**
+The GNSS fields follow the spec's [rules for when they're sent as 0](https://github.com/c20d-us/Gnimu-protocol/blob/main/docs/frame.md#gnss). Where the spec leaves a choice to the device, Gnimu sends:
 
-| Fields | Valid when |
+| Fields | Gnimu sends them |
 |---|---|
-| Latitude, longitude, altitude, ground speed, speed accuracy | Fix type 2, 3 or 4, and the receiver's gnssFixOK |
-| Heading of motion | Those, and a ground speed of at least 5 km/h. The receiver's own heading-valid flag only applies in sensor-fusion mode, which the M10 doesn't run, and below walking pace the heading of motion wanders. The heading value is in the frame either way. |
-| Accuracies, PDOP, fix type, satellites, GNSS epoch age | Every frame |
-| UTC timestamp, time accuracy | The receiver reports the date and time valid and fully resolved |
+| Heading of motion | With a fix, and a ground speed of at least 5 km/h (`kGnssHeadingMinKmh`). The receiver's own heading-valid flag only applies in sensor-fusion mode, which the M10 doesn't run, and below walking pace the heading of motion wanders. |
+| GNSS time of week | Once the receiver reports its time valid (NAV-PVT's `validTime`), usually well before the UTC timestamp, which waits for the leap seconds |
 | IMU accelerations and rates | Whenever the IMU is running, including before the [self-calibration](imu-trim.md) has locked. The axis map always applies; the trim refines it by a few degrees once the car has been parked. |
-| Supply voltage, battery charge, charging | XIAO nRF52840 only, from the first battery reading. Supply voltage is the battery voltage. |
+| Supply voltage, battery charge, charging | XIAO nRF52840 only, from the first battery reading. Supply voltage is the battery voltage. The ESP32 build has nothing to measure its supply with, so it leaves the power block empty. |
 
 The vehicle block is always empty.
-
-**GNSS epoch age** is normally a millisecond or less, because each frame is sent in the same pass that parsed its solution.
 
 ## Schema
 
@@ -92,4 +87,4 @@ The spec's Control characteristic isn't defined yet, so a Gnimu-protocol build t
 
 ## The reference encoder
 
-The frame is built by the spec's own C++ reference encoder, copied unchanged into [`code/Gnimu/src/core/vendor/gnimu_frame/`](../code/Gnimu/src/core/vendor/gnimu_frame/). The README there names the spec commit it came from. Gnimu's part, converting its units and deciding the valid bits, is [`app/protocol/GnimuFrame.h`](../code/Gnimu/src/app/protocol/GnimuFrame.h), and the host tests check it byte for byte against the spec's `gnimu-parked` test vector.
+The frame is built by the spec's own C++ reference encoder, copied unchanged into [`code/Gnimu/src/core/vendor/gnimu_frame/`](../code/Gnimu/src/core/vendor/gnimu_frame/). The README there names the spec commit it came from. Gnimu's part, converting its units and deciding which fields are sent as 0, is [`app/protocol/GnimuFrame.h`](../code/Gnimu/src/app/protocol/GnimuFrame.h), and the host tests check it byte for byte against the spec's `gnimu-parked` test vector.

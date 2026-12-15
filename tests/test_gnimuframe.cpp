@@ -9,16 +9,17 @@
 #include "../code/Gnimu/src/app/protocol/GnimuFrame.h"
 
 using namespace gnimu;
+using gnimu_frame::v1::Block;
 using gnimu_frame::v1::Decoder;
 using gnimu_frame::v1::Field;
+using gnimu_frame::v1::FieldInfo;
 
 // Gnimu-protocol's vectors/v1.json, "gnimu-parked".
 static const char kParkedHex[] =
-    "32ef000011010b02ef3f22bb1cc06ccf4740d88e988f5a965ec0d5dd00000000"
-    "00009c01dd02030c031100c0e5dcc7187a4215000c0000003f00000000e80300"
+    "32ef0000110222bb1cc06ccf4740d88e988f5a965ec0d5dd0000000000009c01"
+    "dd02030c031100c0e5dcc7187a421500acb0221c00000000e803000000000000"
     "0000000000000000000000000000000000000000000000000000000000000000"
-    "0000000000000000000000000000000000000000000000000000000000000000"
-    "000000000007920157000000";
+    "00000000000000000000000000000092015700";
 
 static void fromHex(const char* hex, uint8_t* out, size_t n) {
   for (size_t i = 0; i < n; i++) {
@@ -28,13 +29,32 @@ static void fromHex(const char* hex, uint8_t* out, size_t n) {
   }
 }
 
+// Whether a field went out as anything but 0, judged on its bytes so it holds
+// for every type.
+static bool sent(const uint8_t* frame, const FieldInfo& fi) {
+  for (size_t i = 0; i < gnimu_frame::v1::detail::width(fi.type); i++)
+    if (frame[fi.offset + i] != 0) return true;
+  return false;
+}
+
+static bool sent(const uint8_t* frame, Field f) { return sent(frame, gnimu_frame::v1::info(f)); }
+
+// Every field of the block went out as 0.
+static bool blockZero(const uint8_t* frame, Block b) {
+  for (size_t i = 0; i < gnimu_frame::v1::kFieldCount; i++) {
+    const FieldInfo& fi = gnimu_frame::v1::kFields[i];
+    if (fi.block == b && sent(frame, fi)) return false;
+  }
+  return true;
+}
+
 // The parked vector's situation, in the receiver's own units. Frames are sent
-// at 61.234 s, 12 ms after the epoch arrived.
+// at 61.234 s.
 constexpr uint64_t kNowUs = 61234000;
 
 static GnssEpoch parkedEpoch() {
   GnssEpoch e;
-  e.arrivalUs = kNowUs - 12000;
+  e.iTowMs = 472035500;  // the UTC time below, plus 18 leap seconds
   e.latDeg1e7 = 476205063;
   e.lonDeg1e7 = -1223492774;
   e.hMslMm = 56789;
@@ -89,20 +109,47 @@ static void testParkedMatchesTheVector() {
   assert(memcmp(frame, expected, sizeof(expected)) == 0);
 }
 
+static void testFillMasksMatchWhatIsSent() {
+  // Moving with a fix and UTC time, every IMU axis non-zero, battery charging:
+  // every field the Schema promises is sent, and nothing else is.
+  GnssEpoch e = parkedEpoch();
+  e.gSpeedMmPerS = 20000;
+  e.headMotDeg1e5 = 9000000;
+  ImuSample imu;
+  for (int i = 0; i < 3; i++) {
+    imu.accel[i] = 1.0f + i;
+    imu.gyro[i] = 0.1f + i;
+  }
+  BatteryStatus b = parkedBattery();
+  b.chargerActive = true;
+  GnimuFrameProtocol::Packet frame;
+  encodeAt(0, e, imu, &b, true, frame);
+  for (size_t i = 0; i < gnimu_frame::v1::kFieldCount; i++) {
+    const FieldInfo& fi = gnimu_frame::v1::kFields[i];
+    uint32_t fill = 0;
+    switch (fi.block) {
+      case Block::Gnss: fill = GnimuFrameProtocol::kGnssFill; break;
+      case Block::Imu: fill = GnimuFrameProtocol::kImuFill; break;
+      case Block::Power: fill = GnimuFrameProtocol::kPowerFill; break;
+      case Block::Vehicle: break;
+    }
+    assert(sent(frame, fi) == (((fill >> fi.bit) & 1u) != 0));
+  }
+}
+
 static void testNoFix() {
   GnssEpoch e = parkedEpoch();
   e.fixType = 0;
   e.gnssFixOk = false;
   GnimuFrameProtocol::Packet frame;
   encodeAt(0, e, parkedImu(), nullptr, false, frame);
-  const Decoder d(frame);
   // No position, but the solution itself is described.
-  assert(!d.valid(Field::Latitude) && !d.valid(Field::Longitude) && !d.valid(Field::AltitudeMsl));
-  assert(!d.valid(Field::GroundSpeed) && !d.valid(Field::SpeedAccuracy) && !d.valid(Field::Heading));
-  assert(d.valid(Field::HorizontalAccuracy) && d.valid(Field::VerticalAccuracy) && d.valid(Field::Pdop));
-  assert(d.valid(Field::FixType) && d.value(Field::FixType) == 0);
-  assert(d.valid(Field::Satellites) && d.valid(Field::GnssEpochAge));
-  assert(d.value(Field::Latitude) == 0);
+  assert(!sent(frame, Field::Latitude) && !sent(frame, Field::Longitude) && !sent(frame, Field::AltitudeMsl));
+  assert(!sent(frame, Field::GroundSpeed) && !sent(frame, Field::SpeedAccuracy) && !sent(frame, Field::Heading));
+  assert(sent(frame, Field::HorizontalAccuracy) && sent(frame, Field::VerticalAccuracy) && sent(frame, Field::Pdop));
+  assert(sent(frame, Field::Satellites) && Decoder(frame).value(Field::FixType) == 0);
+  // The receiver's time doesn't depend on a fix.
+  assert(sent(frame, Field::GnssTimeOfWeek) && sent(frame, Field::UtcTimestamp));
 }
 
 static void testFixTypeNeedsGnssFixOk() {
@@ -110,12 +157,12 @@ static void testFixTypeNeedsGnssFixOk() {
   e.gnssFixOk = false;
   GnimuFrameProtocol::Packet frame;
   encodeAt(0, e, parkedImu(), nullptr, false, frame);
-  assert(!Decoder(frame).valid(Field::Latitude));
+  assert(!sent(frame, Field::Latitude));
 
   e.gnssFixOk = true;
   e.fixType = 5;  // time only
   encodeAt(0, e, parkedImu(), nullptr, false, frame);
-  assert(!Decoder(frame).valid(Field::Latitude));
+  assert(!sent(frame, Field::Latitude));
 }
 
 static void testHeadingSpeedGate() {
@@ -125,26 +172,38 @@ static void testHeadingSpeedGate() {
   e.gSpeedMmPerS = 1388;
   GnimuFrameProtocol::Packet frame;
   encodeAt(0, e, parkedImu(), nullptr, false, frame);
-  assert(!Decoder(frame).valid(Field::Heading));
+  assert(!sent(frame, Field::Heading));
 
   e.gSpeedMmPerS = 1389;
   encodeAt(0, e, parkedImu(), nullptr, false, frame);
   const Decoder d(frame);
-  assert(d.valid(Field::Heading) && d.value(Field::Heading) == 271.5);
+  assert(d.value(Field::Heading) == 271.5);
   assert(d.value(Field::GroundSpeed) == 5.0);
 }
 
-static void testUtcNeedsAllThreeFlags() {
-  for (int clear = 0; clear < 3; clear++) {
+static void testTimeFlags() {
+  // Time of week needs only the time; UTC needs the date and the leap
+  // seconds as well.
+  struct Case {
+    bool validDate, validTime, fullyResolved;
+    bool timeOfWeek;
+  };
+  const Case cases[] = {
+      {true, false, true, false},
+      {false, true, true, true},
+      {true, true, false, true},
+  };
+  for (const Case& c : cases) {
     GnssEpoch e = parkedEpoch();
-    if (clear == 0) e.validDate = false;
-    if (clear == 1) e.validTime = false;
-    if (clear == 2) e.fullyResolved = false;
+    e.validDate = c.validDate;
+    e.validTime = c.validTime;
+    e.fullyResolved = c.fullyResolved;
     GnimuFrameProtocol::Packet frame;
     encodeAt(0, e, parkedImu(), nullptr, false, frame);
-    const Decoder d(frame);
-    assert(!d.valid(Field::UtcTimestamp) && !d.valid(Field::TimeAccuracy));
-    assert(d.valid(Field::Latitude));
+    assert(sent(frame, Field::GnssTimeOfWeek) == c.timeOfWeek);
+    if (c.timeOfWeek) assert(Decoder(frame).value(Field::GnssTimeOfWeek) == 472035500);
+    assert(!sent(frame, Field::UtcTimestamp) && !sent(frame, Field::TimeAccuracy));
+    assert(sent(frame, Field::Latitude));
   }
 }
 
@@ -155,35 +214,23 @@ static void testNegativeNanoBorrows() {
   assert(GnimuFrameProtocol::utcMs(e) == 1793358417750.0);
 }
 
-static void testEpochAgeSaturates() {
-  GnssEpoch e = parkedEpoch();
-  const uint64_t nowUs = 100000000;
-  e.arrivalUs = nowUs - 70000000;
-  GnimuFrameProtocol p;
-  GnimuFrameProtocol::Packet frame;
-  p.encode(e, parkedImu(), nullptr, false, nowUs, frame);
-  assert(Decoder(frame).value(Field::GnssEpochAge) == 65535);
-}
-
 static void testPower() {
   const GnssEpoch e = parkedEpoch();
   GnimuFrameProtocol::Packet frame;
-  // No battery on the board: no power capability and an empty block.
+  // No battery on the board: an empty block.
   encodeAt(0, e, parkedImu(), nullptr, true, frame);
-  assert(Decoder(frame).capabilities() == 3);
-  assert(frame[gnimu_frame::v1::kPowerMaskOffset] == 0);
+  assert(blockZero(frame, Block::Power));
 
-  // A battery with no reading yet: the capability, but nothing valid.
+  // A battery with no reading yet: still empty.
   BatteryStatus b;
   encodeAt(0, e, parkedImu(), &b, true, frame);
-  assert(Decoder(frame).capabilities() == 11);
-  assert(frame[gnimu_frame::v1::kPowerMaskOffset] == 0);
+  assert(blockZero(frame, Block::Power));
 
   // Charging needs USB as well as the charger pin.
   b = parkedBattery();
   b.chargerActive = true;
   encodeAt(0, e, parkedImu(), &b, false, frame);
-  assert(Decoder(frame).valid(Field::Charging) && Decoder(frame).value(Field::Charging) == 0);
+  assert(Decoder(frame).value(Field::Charging) == 0);
   encodeAt(0, e, parkedImu(), &b, true, frame);
   assert(Decoder(frame).value(Field::Charging) == 1);
 }
@@ -193,7 +240,7 @@ static void testImu() {
   GnimuFrameProtocol::Packet frame;
   // Down: all zeros, so the block is empty.
   encodeAt(0, e, ImuSample{}, nullptr, false, frame);
-  assert(frame[gnimu_frame::v1::kImuMaskOffset] == 0);
+  assert(blockZero(frame, Block::Imu));
 
   // A left turn: the signs pass straight through, in g and deg/s.
   ImuSample s;
@@ -203,7 +250,6 @@ static void testImu() {
   s.gyro[2] = 0.4415683f;   // 25.3 deg/s
   encodeAt(0, e, s, nullptr, false, frame);
   const Decoder d(frame);
-  assert(frame[gnimu_frame::v1::kImuMaskOffset] == 0x3F);
   assert(d.value(Field::AccelY) == 0.85 && d.value(Field::AccelZ) == 1.0);
   assert(d.value(Field::RollRate) == -2.1 && d.value(Field::YawRate) == 25.3);
 }
@@ -216,22 +262,6 @@ static void testSequenceWraps() {
   GnimuFrameProtocol p;
   for (int i = 0; i < 257; i++) p.encode(e, parkedImu(), nullptr, false, kNowUs, frame);
   assert(Decoder(frame).sequence() == 0);
-}
-
-static void testEveryFieldValidMatchesTheFillMasks() {
-  // Moving with a fix and UTC time, IMU up, battery read: every field Gnimu
-  // can provide is valid, and those are exactly what the Schema promises.
-  GnssEpoch e = parkedEpoch();
-  e.gSpeedMmPerS = 20000;
-  e.headMotDeg1e5 = 9000000;
-  const BatteryStatus b = parkedBattery();
-  GnimuFrameProtocol::Packet frame;
-  encodeAt(0, e, parkedImu(), &b, true, frame);
-  using namespace gnimu_frame::v1;
-  assert((frame[kGnssMaskOffset] | frame[kGnssMaskOffset + 1] << 8) == GnimuFrameProtocol::kGnssFill);
-  assert(frame[kImuMaskOffset] == GnimuFrameProtocol::kImuFill);
-  assert(frame[kPowerMaskOffset] == GnimuFrameProtocol::kPowerFill);
-  for (size_t i = 0; i < 4; i++) assert(frame[kVehicleMaskOffset + i] == 0);
 }
 
 static void testSchema() {
@@ -270,15 +300,14 @@ static void testProfile() {
 
 int main() {
   testParkedMatchesTheVector();
-  testEveryFieldValidMatchesTheFillMasks();
+  testFillMasksMatchWhatIsSent();
   testSchema();
   testProfile();
   testNoFix();
   testFixTypeNeedsGnssFixOk();
   testHeadingSpeedGate();
-  testUtcNeedsAllThreeFlags();
+  testTimeFlags();
   testNegativeNanoBorrows();
-  testEpochAgeSaturates();
   testPower();
   testImu();
   testSequenceWraps();

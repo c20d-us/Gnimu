@@ -82,7 +82,7 @@ What goes in a packet, and the BLE services that carry it, belong to a protocol 
 There are two:
 
 - **RaceBox** ([`app/protocol/RaceBox.h`](../code/Gnimu/src/app/protocol/RaceBox.h)). Its encoder, [`core/RaceBoxEncoder.h`](../code/Gnimu/src/core/RaceBoxEncoder.h), is tested byte for byte against independently computed packets.
-- **The Gnimu protocol** ([`app/protocol/GnimuFrame.h`](../code/Gnimu/src/app/protocol/GnimuFrame.h)). It converts Gnimu's units and decides the valid bits, and the spec's own reference encoder, copied into [`core/vendor/gnimu_frame/`](../code/Gnimu/src/core/vendor/gnimu_frame/), lays out the frame. See [The Gnimu protocol](gnimu-protocol.md).
+- **The Gnimu protocol** ([`app/protocol/GnimuFrame.h`](../code/Gnimu/src/app/protocol/GnimuFrame.h)). It converts Gnimu's units and decides which fields are sent as 0, and the spec's own reference encoder, copied into [`core/vendor/gnimu_frame/`](../code/Gnimu/src/core/vendor/gnimu_frame/), lays out the frame. See [The Gnimu protocol](gnimu-protocol.md).
 
 Both send one packet per position update, from the same call in the `gnss` job.
 
