@@ -534,6 +534,7 @@ void App::clearStats() {
   loops_ = 0;
   ble_.clearStats();
   machine_.clearSwitchNoise();
+  console_.clearDropped();
 }
 
 }  // namespace gnimu

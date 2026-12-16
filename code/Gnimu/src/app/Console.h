@@ -54,8 +54,9 @@ class Console {
   size_t formatEvents(char* buf, size_t cap, size_t lastN) const;
   // Lets queued output reach the host before a reset or System OFF.
   void flush();
-  // Bytes thrown away because the host stopped reading; never cleared.
+  // Bytes thrown away because the host stopped reading; C clears.
   uint32_t dropped() const { return dropped_; }
+  void clearDropped() { dropped_ = 0; }
 
  private:
   void emit(const char* text, size_t n);

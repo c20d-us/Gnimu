@@ -354,7 +354,7 @@ The firmware's work is split into jobs that each run at a fixed rate. One row pe
 
 A healthy device shows few or no skips and overruns. Printing the report itself takes up to a few milliseconds, during which the other jobs wait. A print that runs past the `console` job's budget is counted as an overrun, and the `gnss` job, which is due every millisecond, counts the periods it waited as skips. That is the report measuring its own cost, not a problem. The report above shows it: console output printed earlier in the session ran over budget once, the `gnss` row's skips and its 5 ms `max late` are the GNSS job waiting behind that output, and no position updates were missed.
 
-`RT` is the uptime in seconds, and `Loops` counts passes of the main loop. `C` clears the table's counters but not `RT`.
+`RT` is the uptime in seconds, and `Loops` counts passes of the main loop. `C` clears the table's counters, and every counter in the lines below it, but not `RT`.
 
 The ESP32 has no battery, so its `battery` and `power` jobs show as disabled in the boot log and never run.
 
