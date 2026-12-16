@@ -143,8 +143,8 @@ void App::primeBattery() {
   }
   battery_.updateCharger(BatteryPort::chargerActive(), nowMs());
   const BatteryStatus& b = battery_.status();
-  const unsigned long centiV = static_cast<unsigned long>(b.voltage * 100.0f + 0.5f);
-  console_.log("Battery: %lu.%02luV %u%%%s \xE2\x9C\x85", centiV / 100, centiV % 100,
+  const CentiVolts v = centiVolts(b.voltage);
+  console_.log("Battery: %lu.%02luV %u%%%s \xE2\x9C\x85", v.whole, v.hundredths,
                static_cast<unsigned>(b.percent),
                isCharging(b, BatteryPort::usbPresent()) ? " \xE2\x9A\xA1" : "");
 }
@@ -329,8 +329,7 @@ void App::imuJob() {
 void App::bleJob() {
   ble_.update();
   if (kBonding) updateBonding();
-  const ConsoleCommand due = bleConsole_.update(nowMs());
-  if (due.kind != CommandKind::None) change(due.kind, true);
+  if (bleConsole_.update(nowMs()) && actAfterReply_ != CommandKind::None) endConnection(actAfterReply_, false);
   // Bytes written to the protocol's RX arrive here, already off the BLE
   // stack's task, and go to the protocol. The D report counts what arrived.
   uint8_t buf[32];
@@ -378,7 +377,8 @@ void App::consoleJob() {
   diagnostics_.handle(cmd);
   const ConsoleCommand control = bleConsole_.poll(nowMs());
   if (control.kind != CommandKind::None) {
-    bleConsole_.controlResult(change(control.kind, true));
+    const char* error = change(control.kind, true);
+    bleConsole_.controlResult(error, actAfterReply_ != CommandKind::None);
     diagnostics_.handle(control);  // C re-baselines the status line's rates
   }
   char line[kStatusLineMaxBytes];
@@ -412,7 +412,11 @@ const char* App::refusal(CommandKind k) {
 }
 
 bool App::confirmedOnUsb(CommandKind k) {
-  if (confirm_.press(static_cast<uint8_t>(k), nowMs())) return true;
+  // The USB console's line for the command: there's no echo line here, and
+  // neither command takes an argument.
+  char line[kConsoleEchoBytes + 1];
+  snprintf(line, sizeof(line), "%d", static_cast<int>(k));
+  if (confirm_.check(line, true, nowMs())) return true;
   const unsigned long s = static_cast<unsigned long>(config::kConfirmWindowMs / 1000);
   if (k == CommandKind::GnssReset) {
     console_.log("GNSS: send G again within %lu s to erase the receiver's saved settings and "
@@ -445,26 +449,19 @@ const char* App::change(CommandKind k, bool fromControl) {
       }
       console_.log("IMU: no trim locked yet - nothing to redo");
       return "no trim locked yet";
-    case CommandKind::Restart:
-      apply(machine_.restartRequested());
-      return nullptr;
-    case CommandKind::SystemOff: {
-      const Transition t = machine_.systemOffRequested();
-      if (t.kind == Transition::Kind::Stay) {
+    case CommandKind::SystemOff:
+      if (machine_.systemOffRequested().kind == Transition::Kind::Stay) {
         console_.log("Power: System OFF is not available on this board");
         return "not available";
       }
-      apply(t);
-      return nullptr;
-    }
+      return endConnection(k, fromControl);
+    case CommandKind::Restart:
     case CommandKind::GnssReset:
-      gnss_.factoryReset();
-      apply(machine_.restartRequested());
-      return nullptr;
+      return endConnection(k, fromControl);
     case CommandKind::BondStatus: {
-      char line[80];
-      bondWindow_.formatStatus(line, sizeof(line), ble_.bondCount(), nowMs());
-      console_.log("BLE: %s", line);
+      char line[96];
+      const size_t n = formatBondStatus(line, sizeof(line), bondStatus(ble_, bondWindow_, false, nowMs()));
+      console_.log("BLE: %.*s", static_cast<int>(n ? n - 1 : 0), line);  // log() ends the line
       return nullptr;
     }
     case CommandKind::BondWindow:
@@ -515,6 +512,20 @@ void App::updateBonding() {
   if (ble_.takePairingRefused()) console_.log("BLE: pairing refused - the bonding window is closed");
   if (bondWindow_.expire(nowMs())) console_.log("BLE: bonding window closed");
   ble_.setPairingAllowed(bondWindow_.isOpen());
+}
+
+const char* App::endConnection(CommandKind k, bool fromControl) {
+  if (fromControl) {
+    actAfterReply_ = k;
+    return nullptr;
+  }
+  if (k == CommandKind::SystemOff) {
+    apply(machine_.systemOffRequested());
+  } else {
+    if (k == CommandKind::GnssReset) gnss_.factoryReset();
+    apply(machine_.restartRequested());
+  }
+  return nullptr;
 }
 
 void App::clearStats() {

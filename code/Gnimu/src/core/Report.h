@@ -33,6 +33,11 @@ struct JobTable {
 // rather than losing its last lines on the device.
 constexpr size_t kReportMaxBytes = 2048;
 
+// The widest a report line gets below the job table, with every counter at
+// 10 digits (test_report checks it): narrow enough to read unwrapped on a
+// phone. A longer line wraps onto an indented second.
+constexpr size_t kReportLineColumns = 73;
+
 // Text of the on-request diagnostics report, formatted into a caller buffer so
 // it can be tested on a host. Output is truncated, never overrun.
 inline size_t formatReport(char *buf, size_t cap, const JobTable &t, const DeviceStatus &d) {
@@ -127,7 +132,7 @@ inline size_t formatReport(char *buf, size_t cap, const JobTable &t, const Devic
   char reset[64];
   formatReset(reset, sizeof(reset), d.reset);
   o.put("Reset: %s\n", reset);
-  o.put("GNSS: epochs %lu, missed %lu, max gap %luμs, time steps %lu\n",
+  o.put("GNSS: epochs %lu, missed %lu,\n     max gap %luμs, time steps %lu\n",
         static_cast<unsigned long>(d.gnss.epochs->epochs()),
         static_cast<unsigned long>(d.gnss.epochs->missed()),
         static_cast<unsigned long>(d.gnss.epochs->maxGapUs()),
@@ -140,7 +145,7 @@ inline size_t formatReport(char *buf, size_t cap, const JobTable &t, const Devic
     formatAccuracy(tAcc, sizeof(tAcc), e.tAccNs, "ns");
     // gnssFixOK is false while a fix is outside the receiver's accuracy
     // limits; a 3D fix that isn't OK yet is easy to misread without it.
-    o.put("GNSS: %s%s, %u SVs, hAcc %s, tAcc %s, pDOP %u.%02u\n", fixTypeName(e.fixType),
+    o.put("GNSS: %s%s, %u SVs,\n     hAcc %s, tAcc %s, pDOP %u.%02u\n", fixTypeName(e.fixType),
           e.fixType != 0 && !e.gnssFixOk ? " (not yet OK)" : "",
           static_cast<unsigned>(e.numSv), hAcc, tAcc, static_cast<unsigned>(e.pDop / 100),
           static_cast<unsigned>(e.pDop % 100));
@@ -148,7 +153,7 @@ inline size_t formatReport(char *buf, size_t cap, const JobTable &t, const Devic
     o.put("GNSS: no epoch yet\n");
   }
   const ImuDisplay imu = toDisplayUnits(d.imu.sample);
-  o.put("IMU: %s, Accel XYZ mG %ld %ld %ld, Gyro XYZ c°/s %ld %ld %ld\n",
+  o.put("IMU: %s, Accel XYZ mG %ld %ld %ld,\n     Gyro XYZ c°/s %ld %ld %ld\n",
         d.imu.up ? "up" : "down", static_cast<long>(imu.accelMilliG[0]),
         static_cast<long>(imu.accelMilliG[1]),
         static_cast<long>(imu.accelMilliG[2]),
@@ -163,33 +168,35 @@ inline size_t formatReport(char *buf, size_t cap, const JobTable &t, const Devic
       (static_cast<unsigned long>(tiltCentiDeg(d.imu.tiltDegrees)) + 5) / 10;
   o.put("IMU: trim %s, tilt %lu.%lu\xC2\xB0\n", d.imu.trimLocked ? "locked" : "settling",
         tiltTenths / 10, tiltTenths % 10);
-  o.put("BLE: %s, sent %lu, failed %lu, refused %lu, max send %lu\xCE\xBCs, rx %lu bytes, "
-        "rx dropped %lu\n",
-        d.ble.connected ? "connected" : "disconnected", static_cast<unsigned long>(d.ble.stats.sent),
+  o.put("BLE: %s, MTU %u, sent %lu, failed %lu,\n     refused %lu, max send %lu\xCE\xBCs,\n"
+        "     rx %lu bytes, rx dropped %lu\n",
+        d.ble.connected ? "connected" : "disconnected", static_cast<unsigned>(d.ble.stats.mtu),
+        static_cast<unsigned long>(d.ble.stats.sent),
         static_cast<unsigned long>(d.ble.stats.failed), static_cast<unsigned long>(d.ble.stats.refused),
         static_cast<unsigned long>(d.ble.stats.maxSendUs), static_cast<unsigned long>(d.ble.stats.rxBytes),
         static_cast<unsigned long>(d.ble.stats.rxDropped));
   if (d.power.battery && d.power.battery->valid) {
     const BatteryStatus &b = *d.power.battery;
-    const unsigned long centiV = static_cast<unsigned long>(b.voltage * 100.0f + 0.5f);
-    const unsigned long peakCentiV = static_cast<unsigned long>(b.freshVoltage * 100.0f + 0.5f);
-    o.put("Battery: %lu.%02luV (last peak %lu.%02luV), %u%%", centiV / 100, centiV % 100,
-          peakCentiV / 100, peakCentiV % 100, static_cast<unsigned>(b.percent));
-    // Only the flags that are true. Charging is isCharging(), the same as the
-    // boot line, the status line and the RaceBox bit use.
-    if (d.power.usbPresent)
-      o.put(", USB");
-    if (isCharging(b, d.power.usbPresent))
-      o.put(", charging");
-    if (b.chargeFull)
-      o.put(", full");
-    if (b.warning)
-      o.put(", warning");
-    if (b.critical)
-      o.put(", critical");
-    if (b.cutoffRequested)
-      o.put(", cutoff requested");
-    o.put(", switch noise %lu\n", static_cast<unsigned long>(d.power.switchNoise));
+    const CentiVolts v = centiVolts(b.voltage), peak = centiVolts(b.freshVoltage);
+    o.put("Battery: %lu.%02luV (last peak %lu.%02luV), %u%%, switch noise %lu\n", v.whole, v.hundredths,
+          peak.whole, peak.hundredths, static_cast<unsigned>(b.percent),
+          static_cast<unsigned long>(d.power.switchNoise));
+    // Only the flags that are true, on a line of their own. Charging is
+    // isCharging(), the same as the boot line, the status line and the
+    // RaceBox bit use.
+    const char *flags[] = {d.power.usbPresent ? "USB" : nullptr,
+                           isCharging(b, d.power.usbPresent) ? "charging" : nullptr,
+                           b.chargeFull ? "full" : nullptr,
+                           b.warning ? "warning" : nullptr,
+                           b.critical ? "critical" : nullptr,
+                           b.cutoffRequested ? "cutoff requested" : nullptr};
+    const char *sep = "     ";
+    for (const char *f : flags) {
+      if (!f) continue;
+      o.put("%s%s", sep, f);
+      sep = ", ";
+    }
+    if (sep[0] == ',') o.put("\n");
   } else if (d.power.battery) {
     o.put("Battery: no reading yet\n");
   }

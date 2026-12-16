@@ -59,11 +59,9 @@ inline size_t formatStatus(char *buf, size_t cap, const DeviceStatus &d, const S
       (static_cast<unsigned long>(r.gnssCentiHz) + 50) / 100;
   o.put("RT: %lus | BLE: %luHz | GNSS: %luHz | ", uptimeS, bleHz, gnssHz);
   if (d.power.battery && d.power.battery->valid) {
-    // Volts to hundredths, integer-only like everything else here.
-    const unsigned long centiV =
-        static_cast<unsigned long>(d.power.battery->voltage * 100.0f + 0.5f);
+    const CentiVolts v = centiVolts(d.power.battery->voltage);
     const bool charging = isCharging(*d.power.battery, d.power.usbPresent);
-    o.put("Batt: %lu.%02luV %u%%%s | ", centiV / 100, centiV % 100,
+    o.put("Batt: %lu.%02luV %u%%%s | ", v.whole, v.hundredths,
           static_cast<unsigned>(d.power.battery->percent),
           charging ? " \xE2\x9A\xA1" : "");
   }

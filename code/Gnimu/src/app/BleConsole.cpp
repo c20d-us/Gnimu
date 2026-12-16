@@ -46,8 +46,8 @@ void sendChunk(ConsoleReply<Cap>& r, BleTransport& ble, uint8_t index) {
 
 }  // namespace
 
-ConsoleCommand BleConsole::update(uint32_t nowMs) {
-  if (!kHasConsole && !kHasControl) return ConsoleCommand();
+bool BleConsole::update(uint32_t nowMs) {
+  if (!kHasConsole && !kHasControl) return false;
   char echo[kConsoleEchoBytes + 1];
   if (!ble_.connected()) {
     reply_.cancel();
@@ -74,17 +74,15 @@ ConsoleCommand BleConsole::update(uint32_t nowMs) {
     setReply(reply_, echo, "busy");
   }
   // An action answered ok still happens if its client has left: it was told so.
-  ConsoleCommand due;
-  if (deferred_ != CommandKind::None && !actTimed_ && !controlReply_.sending()) {
+  if (actPending_ && !actTimed_ && !controlReply_.sending()) {
     actTimed_ = true;
     actAtMs_ = nowMs + config::kControlActDelayMs;
   }
   if (actTimed_ && static_cast<int32_t>(nowMs - actAtMs_) >= 0) {
-    due.kind = deferred_;
-    deferred_ = CommandKind::None;
-    actTimed_ = false;
+    actPending_ = actTimed_ = false;
+    return true;
   }
-  return due;
+  return false;
 }
 
 ConsoleCommand BleConsole::poll(uint32_t nowMs) {
@@ -154,12 +152,9 @@ void BleConsole::command(const char* written, uint32_t nowMs) {
               setReply(reply_, echo, "unrecognised command");
               break;
             }
-            const char* bonded = ble_.clientBonded() ? "bonded - " : "not bonded - ";
             char line[96];
-            const size_t p = strlen(bonded);
-            memcpy(line, bonded, p);
-            const size_t n = bondWindow_.formatStatus(line + p, sizeof(line) - p, ble_.bondCount(), nowMs);
-            setReply(reply_, echo, line, p + n);
+            const size_t n = formatBondStatus(line, sizeof(line), bondStatus(ble_, bondWindow_, true, nowMs));
+            setReply(reply_, echo, line, n ? n - 1 : 0);  // setReply ends the line
             break;
           }
           ConsoleCommand cmd;
@@ -179,7 +174,7 @@ void BleConsole::command(const char* written, uint32_t nowMs) {
 
 ConsoleCommand BleConsole::control(const char* written, uint32_t nowMs) {
   char echo[kConsoleEchoBytes + 1];
-  const bool waiting = controlReply_.sending() || answering_ || deferred_ != CommandKind::None;
+  const bool waiting = controlReply_.sending() || answering_ || actPending_;
   switch (controlGate_.command(written, nowMs, waiting, echo)) {
     case ConsoleGate::Action::Ignore:
     case ConsoleGate::Action::BusyLater:
@@ -203,13 +198,8 @@ ConsoleCommand BleConsole::control(const char* written, uint32_t nowMs) {
   }
   if (!needsConfirm(r.cmd)) {
     confirm_.cancel();
-  } else if (!confirm_.press(static_cast<uint8_t>(r.cmd), nowMs)) {
+  } else if (!confirm_.check(echo, true, nowMs)) {
     controlReply(echo, "confirm");
-    return ConsoleCommand();
-  }
-  if (endsConnection(r.cmd)) {
-    controlReply(echo, "ok");
-    deferred_ = r.cmd;
     return ConsoleCommand();
   }
   memcpy(controlEcho_, echo, sizeof(controlEcho_));
@@ -219,13 +209,14 @@ ConsoleCommand BleConsole::control(const char* written, uint32_t nowMs) {
   return cmd;
 }
 
-void BleConsole::controlResult(const char* error) {
+void BleConsole::controlResult(const char* error, bool later) {
   answering_ = false;
   if (error) {
     controlReply(controlEcho_, "error ", error);
   } else {
     controlReply(controlEcho_, "ok");
   }
+  actPending_ = later && !error;
 }
 
 void BleConsole::controlReply(const char* echo, const char* result, const char* reason) {

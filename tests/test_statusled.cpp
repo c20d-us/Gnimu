@@ -96,7 +96,29 @@ static void testChargingBlinksGreenAndChargedIsSolid() {
   }
 }
 
+static void testLedMapping() {
+  LedInputs in = {false, false, false, false};
+  assert(ledStateFor(RunState::Running, in) == LedState::Advertising);
+  in.bleConnected = true;
+  assert(ledStateFor(RunState::Running, in) == LedState::Connected);
+  in.batteryWarning = true;
+  assert(ledStateFor(RunState::Running, in) == LedState::BatteryWarning);
+  in.batteryCritical = true;  // critical outranks warning and BLE
+  assert(ledStateFor(RunState::Running, in) == LedState::BatteryCritical);
+
+  // Battery status doesn't change the other states' patterns.
+  assert(ledStateFor(RunState::Fault, in) == LedState::Fault);
+  assert(ledStateFor(RunState::BatteryWait, in) == LedState::BatteryWait);
+  assert(ledStateFor(RunState::Starting, in) == LedState::Off);
+
+  LedInputs charge = {false, false, false, false};
+  assert(ledStateFor(RunState::ChargeOnly, charge) == LedState::Charging);
+  charge.chargeFull = true;
+  assert(ledStateFor(RunState::ChargeOnly, charge) == LedState::Charged);
+}
+
 int main() {
+  testLedMapping();
   testBatteryWaitIsFastAmber();
   testBatteryCriticalIsRedBlink();
   testChargingBlinksGreenAndChargedIsSolid();

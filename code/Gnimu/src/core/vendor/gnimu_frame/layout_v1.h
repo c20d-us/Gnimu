@@ -13,6 +13,14 @@ constexpr uint8_t kSpecVersion = 1;
 constexpr size_t kFrameBytes = 115;
 constexpr uint8_t kFieldCount = 48;
 
+// BLE UUIDs, the same on every Gnimu device
+constexpr char kServiceUuid[] = "9074beb4-2f1a-4b5f-9818-fe2d2277ef05";
+constexpr char kFrameUuid[] = "0752d3c3-ceaf-462f-a944-bcc06c57284b";
+constexpr char kSchemaUuid[] = "1c9b3945-10eb-4fd0-a5a4-b9d80842380d";
+constexpr char kDeviceInfoUuid[] = "6d0adfef-8218-488a-a5f9-1ba05f422c22";
+constexpr char kConsoleUuid[] = "10c6ca42-2889-4c3e-aa00-25211918ec8f";
+constexpr char kControlUuid[] = "4a645ea2-aa0c-4854-9c5d-e8c60b38a3b1";
+
 // Header
 constexpr size_t kDeviceTimeMsOffset = 0;
 constexpr size_t kSequenceOffset = 4;

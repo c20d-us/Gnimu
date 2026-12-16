@@ -45,7 +45,9 @@ static void testCommands() {
                         {"B\r", CommandKind::BondWindow},
                         {"U\n", CommandKind::ForgetBonds},
                         {"E\n", CommandKind::Events},
-                        {"P\n", CommandKind::Protocol}};
+                        {"P\n", CommandKind::Protocol},
+                        {"d\n", CommandKind::Report},  // lower case too
+                        {"e 5\r\n", CommandKind::Events}};
   for (const Case& c : cases) {
     const EntryResult r = feedAll(e, c.text);
     assert(r.kind == EntryKind::Command && r.cmd == c.kind);
@@ -85,17 +87,17 @@ static void testLastEvents() {
 
 static void testUnrecognisedIsRejectedWhole() {
   Entry e;
-  for (const char* s : {"Love\n", "DVL\n", "1g6\n", "1g6t\n", "d\n", " D\n"}) {
+  for (const char* s : {"Love\n", "DVL\n", "1g6\n", "1g6t\n", " D\n"}) {
     assert(feedAll(e, s).kind == EntryKind::Unrecognised);
   }
   feedAll(e, "1g6\n");
-  assert(strcmp(e.text(), "1g6") == 0 && !e.truncated());
+  assert(strcmp(e.text(), "1G6") == 0 && !e.truncated());  // letters shown in upper case
 }
 
 static void testLongEntryEchoesWhatFit() {
   Entry e;
   assert(feedAll(e, "Lovely day\n").kind == EntryKind::Unrecognised);
-  assert(strcmp(e.text(), "Lovely") == 0 && e.truncated());
+  assert(strcmp(e.text(), "LOVELY") == 0 && e.truncated());
 }
 
 static void testNonPrintableShownAsQuestionMark() {
@@ -138,14 +140,12 @@ static void testBleRoutes() {
   assert(bleRoute(CommandKind::SystemOff, false) == BleRoute::UsbOnly);
   assert(bleRoute(CommandKind::ToggleStatus, true) == BleRoute::UsbOnly);
   assert(bleRoute(CommandKind::None, true) == BleRoute::UsbOnly);
-  // Only U and G erase; only R, O and G end the connection.
+  // Only U and G erase.
   for (uint8_t i = 0; i <= static_cast<uint8_t>(CommandKind::Protocol); i++) {
     const CommandKind k = static_cast<CommandKind>(i);
     assert(needsConfirm(k) == (k == CommandKind::ForgetBonds || k == CommandKind::GnssReset));
-    assert(endsConnection(k) ==
-           (k == CommandKind::Restart || k == CommandKind::SystemOff || k == CommandKind::GnssReset));
-    // Whatever erases or ends the connection changes the device.
-    if (needsConfirm(k) || endsConnection(k)) assert(bleRoute(k, true) == BleRoute::Control);
+    // Whatever erases changes the device.
+    if (needsConfirm(k)) assert(bleRoute(k, true) == BleRoute::Control);
   }
 }
 

@@ -41,11 +41,20 @@ static void testZeroElapsedNeverDividesByZero() {
   assert(t.sampleCentiHz(5, 1000) == 0);
 }
 
+static void testClearedCounterRestartsFromZero() {
+  RateTracker t;
+  t.reset(3424, 0);
+  // The counter was cleared (a new vehicle session) and has counted 25 since:
+  // 25Hz, not the ~42,900,000Hz an unsigned wrap would give.
+  assert(t.sampleCentiHz(25, 1000000) == 2500);
+}
+
 int main() {
   testBasicRate();
   testDifferentIntervalSameRate();
   testChainedSamplesUseThePreviousBaseline();
   testZeroElapsedNeverDividesByZero();
+  testClearedCounterRestartsFromZero();
   puts("ratetracker: all tests passed");
   return 0;
 }

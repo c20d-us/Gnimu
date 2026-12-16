@@ -26,7 +26,10 @@ class RateTracker {
   // Integer-only - no float format specifier, same reasoning as Report.h.
   uint32_t sampleCentiHz(uint32_t count, uint64_t nowUs) {
     const uint64_t elapsedUs = nowUs - lastUs_;
-    const uint32_t delta = count - lastCount_;
+    // A count below the last one means the counter was cleared and started
+    // again from zero (a new vehicle session, say), not that it wrapped: at
+    // these rates a 32-bit wrap takes years.
+    const uint32_t delta = count >= lastCount_ ? count - lastCount_ : count;
     reset(count, nowUs);
     if (elapsedUs == 0) return 0;
     // events/s * 100 == delta * 100 * 1,000,000 / elapsedUs

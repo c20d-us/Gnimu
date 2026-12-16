@@ -6,6 +6,8 @@
 
 #include <stdint.h>
 
+#include "RunStateMachine.h"
+
 namespace gnimu {
 
 // What the status LED shows, decided here once for every board; each board's
@@ -33,6 +35,35 @@ struct LedTiming {
   uint32_t faultHalfMs;
   uint32_t batteryWaitHalfMs;
 };
+
+// What the LED needs besides the state, already gated on a valid battery
+// reading (all false without one).
+struct LedInputs {
+  bool batteryCritical;
+  bool batteryWarning;
+  bool chargeFull;
+  bool bleConnected;
+};
+
+inline LedState ledStateFor(RunState s, const LedInputs& in) {
+  switch (s) {
+    case RunState::Running:
+      // A battery problem outranks the BLE status: it matters whatever the
+      // client is doing. Charging isn't shown here - only in CHARGE_ONLY.
+      if (in.batteryCritical) return LedState::BatteryCritical;
+      if (in.batteryWarning) return LedState::BatteryWarning;
+      return in.bleConnected ? LedState::Connected : LedState::Advertising;
+    case RunState::Fault:
+      return LedState::Fault;
+    case RunState::BatteryWait:
+      return LedState::BatteryWait;
+    case RunState::ChargeOnly:
+      return in.chargeFull ? LedState::Charged : LedState::Charging;
+    case RunState::Starting:
+      return LedState::Off;
+  }
+  return LedState::Off;
+}
 
 // Every pattern restarts from "on" when its state is entered, so a disconnect
 // lights the LED immediately.

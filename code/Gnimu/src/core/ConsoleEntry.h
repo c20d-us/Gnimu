@@ -29,26 +29,37 @@ enum class CommandKind : uint8_t {
 // changes what the USB console prints; O needs a board with System OFF.
 enum class BleRoute : uint8_t { Report, Control, UsbOnly };
 
-constexpr BleRoute bleRoute(CommandKind k, bool hasSystemOff) {
-  return (k == CommandKind::Report || k == CommandKind::Version || k == CommandKind::Protocol ||
-          k == CommandKind::Events || k == CommandKind::BondStatus)
-             ? BleRoute::Report
-         : (k == CommandKind::Clear || k == CommandKind::Retrim || k == CommandKind::Restart ||
-            k == CommandKind::GnssReset || k == CommandKind::BondWindow || k == CommandKind::ForgetBonds ||
-            (k == CommandKind::SystemOff && hasSystemOff))
-             ? BleRoute::Control
-             : BleRoute::UsbOnly;
+// Every command listed, with no default, so a new one warns until it's
+// routed. Not constexpr: the nRF core builds as C++11, which has no switch
+// in a constexpr function.
+inline BleRoute bleRoute(CommandKind k, bool hasSystemOff) {
+  switch (k) {
+    case CommandKind::Report:
+    case CommandKind::Version:
+    case CommandKind::Protocol:
+    case CommandKind::Events:
+    case CommandKind::BondStatus:
+      return BleRoute::Report;
+    case CommandKind::Clear:
+    case CommandKind::Retrim:
+    case CommandKind::Restart:
+    case CommandKind::GnssReset:
+    case CommandKind::BondWindow:
+    case CommandKind::ForgetBonds:
+      return BleRoute::Control;
+    case CommandKind::SystemOff:
+      return hasSystemOff ? BleRoute::Control : BleRoute::UsbOnly;
+    case CommandKind::None:
+    case CommandKind::ToggleStatus:
+      return BleRoute::UsbOnly;
+  }
+  return BleRoute::UsbOnly;
 }
 
 // A command that erases something takes two writes (Gnimu protocol,
 // Confirming): U the bonds, G the receiver's saved state.
 constexpr bool needsConfirm(CommandKind k) {
   return k == CommandKind::ForgetBonds || k == CommandKind::GnssReset;
-}
-
-// A command that ends the connection, so its reply goes out before it acts.
-constexpr bool endsConnection(CommandKind k) {
-  return k == CommandKind::Restart || k == CommandKind::SystemOff || k == CommandKind::GnssReset;
 }
 
 struct EntryResult {
@@ -62,6 +73,7 @@ struct EntryResult {
 // Collects console input into entries ended by Enter (CR or LF). An entry is
 // exactly one command letter, E and a count ("E 20"), or a number
 // 0..MaxCount; anything else is rejected whole, so "Love" or "1g6" do nothing.
+// Letters may be lower case.
 template <uint32_t MaxCount>
 class ConsoleEntry {
  public:
@@ -75,6 +87,7 @@ class ConsoleEntry {
   EntryResult feed(char c) {
     if (ended_) reset();
     if (c != '\r' && c != '\n') {
+      if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
       if (c < '0' || c > '9') allDigits_ = false;
       if (len_ < kCapacity) {
         buf_[len_++] = (c < 0x20 || c > 0x7E) ? '?' : c;

@@ -4,7 +4,6 @@
 
 #include <assert.h>
 #include <stdio.h>
-#include <string.h>
 
 #include "../code/Gnimu/src/core/BondWindow.h"
 
@@ -53,22 +52,11 @@ static void testWrapsWithTheClock() {
   assert(w.expire(start + 120000));
 }
 
-static void testStatusLine() {
+// Past its time but not yet expired: no seconds left, never "0 s" open.
+static void testPastItsTimeReadsClosed() {
   BondWindow w(120000, 3);
-  char buf[96];
-  w.open(1, 0);
-  size_t n = w.formatStatus(buf, sizeof(buf), 1, 33000);
-  assert(strcmp(buf, "bonding window open for 87 s, 1 of 3 bonds kept") == 0 && n == strlen(buf));
-  w.close();
-  w.formatStatus(buf, sizeof(buf), 3, 33000);
-  assert(strcmp(buf, "bonding window closed, 3 of 3 bonds kept") == 0);
-  // Past its time but not yet expired: still reads closed, never "0 s".
   w.open(0, 0);
-  w.formatStatus(buf, sizeof(buf), 0, 200000);
-  assert(strcmp(buf, "bonding window closed, 0 of 3 bonds kept") == 0);
-  // Cut off, never overrun.
-  char tiny[8];
-  assert(w.formatStatus(tiny, sizeof(tiny), 0, 0) == 7 && tiny[7] == '\0');
+  assert(w.secondsLeft(200000) == 0);
 }
 
 int main() {
@@ -77,7 +65,7 @@ int main() {
   testReopeningRestartsTheTime();
   testCloseEndsIt();
   testWrapsWithTheClock();
-  testStatusLine();
+  testPastItsTimeReadsClosed();
   puts("bondwindow: all tests passed");
   return 0;
 }

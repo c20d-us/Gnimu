@@ -291,6 +291,7 @@ BleStats BleNrf::stats() const {
   }
   s.rxBytes -= rxBytesBase_;
   s.rxDropped -= rxDroppedBase_;
+  s.mtu = connected() ? mtu() : 0;
   return s;
 }
 

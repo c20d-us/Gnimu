@@ -80,8 +80,11 @@ class App {
   // A command that changes the device, from USB or BLE Control, once any
   // confirm is done: carried out and logged as USB shows it. Returns nullptr
   // for done, else the reason it wasn't. Over Control, U keeps the sender's
-  // bond. R, O and G don't return when they act.
+  // bond. R, O and G end the connection (endConnection()).
   const char* change(CommandKind k, bool fromControl);
+  // R, O or G, already checked: from USB it acts at once and doesn't return;
+  // from Control it waits for its "ok" to go out (actAfterReply_).
+  const char* endConnection(CommandKind k, bool fromControl);
   // Why `k` can't run now, logged; nullptr when it can.
   const char* refusal(CommandKind k);
   // USB's second press for G and U, with the prompt for the first.
@@ -109,6 +112,7 @@ class App {
   ConfirmWindow confirm_{config::kConfirmWindowMs};
   BondWindow bondWindow_{config::kBondWindowMs, config::kBleMaxBonds};
   bool bondWindowOpenedAtBoot_ = false;
+  CommandKind actAfterReply_ = CommandKind::None;  // from Control: R, O or G once its reply is out
   StatusLed statusLed_;
   BatteryMonitor battery_;
   RunStateMachine machine_;

@@ -54,14 +54,15 @@ static void testReport() {
   v.ble.stats.maxSendUs = 850;
   v.ble.stats.rxBytes = 7;
   v.ble.stats.rxDropped = 3;
+  v.ble.stats.mtu = 247;
   const size_t n = formatReport(buf, sizeof(buf), t, v);
   assert(n == strlen(buf));
   assert(strstr(buf, "| job  | runs | skipped | overruns | max \xCE\xBCs | mean \xCE\xBCs | max late \xCE\xBCs |\n"));
   assert(strstr(buf, "| gnss |    4 |       1 |        2 |    900 |     500 |        1530 |\n"));
   assert(strstr(buf, "| RT:                        355s | Loops:                    12345 |\n"));
   assert(strstr(buf, "=\nReset: software (GNSS: epochs stopped)\nGNSS: epochs 0,"));
-  assert(strstr(buf, "GNSS: epochs 0, missed 0, max gap 0\xCE\xBCs, time steps 0\n"));
-  assert(strstr(buf, "GNSS: 3D fix, 17 SVs, hAcc 210mm, tAcc 42ns, pDOP 1.05\n"));
+  assert(strstr(buf, "GNSS: epochs 0, missed 0,\n     max gap 0\xCE\xBCs, time steps 0\n"));
+  assert(strstr(buf, "GNSS: 3D fix, 17 SVs,\n     hAcc 210mm, tAcc 42ns, pDOP 1.05\n"));
   // A fix outside the receiver's accuracy limits says so; "no fix" never does.
   latest.gnssFixOk = false;
   formatReport(buf, sizeof(buf), t, v);
@@ -70,16 +71,16 @@ static void testReport() {
   latest.hAccMm = UINT32_MAX;  // the receiver's "can't estimate"
   latest.tAccNs = UINT32_MAX;
   formatReport(buf, sizeof(buf), t, v);
-  assert(strstr(buf, "GNSS: no fix, 17 SVs, hAcc unknown, tAcc unknown, pDOP 1.05\n"));
+  assert(strstr(buf, "GNSS: no fix, 17 SVs,\n     hAcc unknown, tAcc unknown, pDOP 1.05\n"));
   latest.fixType = 3;
   latest.gnssFixOk = true;
   latest.hAccMm = 210;
   latest.tAccNs = 42;
   formatReport(buf, sizeof(buf), t, v);
-  assert(strstr(buf, "IMU: up, Accel XYZ mG -12 3 998, Gyro XYZ c\xC2\xB0/s 5 -2 1\n"));
+  assert(strstr(buf, "IMU: up, Accel XYZ mG -12 3 998,\n     Gyro XYZ c\xC2\xB0/s 5 -2 1\n"));
   assert(strstr(buf, "IMU: trim locked, tilt 12.3\xC2\xB0\n"));
-  assert(strstr(buf, "BLE: connected, sent 42, failed 5, refused 2, max send 850\xCE\xBCs, rx 7 bytes, "
-                     "rx dropped 3\n"));
+  assert(strstr(buf, "BLE: connected, MTU 247, sent 42, failed 5,\n     refused 2, max send 850\xCE\xBCs,\n"
+                     "     rx 7 bytes, rx dropped 3\n"));
   assert(!strstr(buf, "Battery:"));  // no battery on this board
   assert(strstr(buf, "Console: dropped 0 bytes\n"));
 
@@ -93,22 +94,22 @@ static void testReport() {
   v.power.usbPresent = true;
   v.power.switchNoise = 3;
   formatReport(buf, sizeof(buf), t, v);
-  assert(strstr(buf, "Battery: 3.90V (last peak 3.93V), 75%, USB, charging, switch noise 3\n"));
+  assert(strstr(buf, "Battery: 3.90V (last peak 3.93V), 75%, switch noise 3\n     USB, charging\n"));
   // Charging is isCharging(): the charger pin alone, without USB, isn't it.
   v.power.usbPresent = false;
   formatReport(buf, sizeof(buf), t, v);
-  assert(strstr(buf, "Battery: 3.90V (last peak 3.93V), 75%, switch noise 3\n"));
+  assert(strstr(buf, "Battery: 3.90V (last peak 3.93V), 75%, switch noise 3\nConsole:"));
   b.chargerActive = false;
   b.warning = true;
   b.critical = true;
   b.cutoffRequested = true;
   formatReport(buf, sizeof(buf), t, v);
-  assert(strstr(buf, "75%, warning, critical, cutoff requested, switch noise 3\n"));
+  assert(strstr(buf, "switch noise 3\n     warning, critical, cutoff requested\n"));
   b.warning = b.critical = b.cutoffRequested = false;
   b.chargeFull = true;
   v.power.usbPresent = true;
   formatReport(buf, sizeof(buf), t, v);
-  assert(strstr(buf, "75%, USB, full, switch noise 3\n"));
+  assert(strstr(buf, "switch noise 3\n     USB, full\n"));
   v.power.battery = nullptr;
   v.power.usbPresent = false;
 
@@ -116,10 +117,11 @@ static void testReport() {
   v.imu.up = false;
   v.imu.trimLocked = false;
   v.ble.connected = false;
+  v.ble.stats.mtu = 0;
   formatReport(buf, sizeof(buf), t, v);
-  assert(strstr(buf, "BLE: disconnected, sent 42,"));
+  assert(strstr(buf, "BLE: disconnected, MTU 0, sent 42,"));
   assert(strstr(buf, "GNSS: no epoch yet\n"));
-  assert(strstr(buf, "IMU: down, Accel XYZ mG -12 3 998, Gyro XYZ c\xC2\xB0/s 5 -2 1\n"));
+  assert(strstr(buf, "IMU: down, Accel XYZ mG -12 3 998,\n     Gyro XYZ c\xC2\xB0/s 5 -2 1\n"));
   assert(strstr(buf, "IMU: trim settling, tilt 12.3\xC2\xB0\n"));
 }
 
@@ -242,6 +244,7 @@ static void testWorstCaseFits() {
   v.imu.tiltDegrees = degreesShowing(18000);
   BleStats& s = v.ble.stats;
   s.sent = s.failed = s.refused = s.maxSendUs = s.rxBytes = s.rxDropped = 4000000000u;
+  s.mtu = 65535;
   v.power.battery = &b;
   v.power.usbPresent = true;
   v.power.switchNoise = 4000000000u;
@@ -250,6 +253,24 @@ static void testWorstCaseFits() {
   const size_t n = formatReport(buf, sizeof(buf), t, v);
   assert(n < kReportMaxBytes);
   assert(strstr(buf, "Console: dropped 4000000000 bytes\n"));
+  // Below the job table, which widens with its counters, every line fits a
+  // phone even with every counter at 10 digits. Columns, not bytes: a
+  // character is any byte but a UTF-8 continuation.
+  size_t start = 0;
+  for (size_t i = 0; i < n; i++) {
+    if (buf[i] != '\n') continue;
+    const char first = buf[start];
+    if (first != '|' && first != '=' && first != '-') {
+      size_t columns = 0;
+      for (size_t k = start; k < i; k++)
+        if ((static_cast<unsigned char>(buf[k]) & 0xC0) != 0x80) columns++;
+      if (columns > kReportLineColumns) {
+        printf("too wide (%zu): %.*s\n", columns, static_cast<int>(i - start), buf + start);
+        assert(false);
+      }
+    }
+    start = i + 1;
+  }
 }
 
 int main() {

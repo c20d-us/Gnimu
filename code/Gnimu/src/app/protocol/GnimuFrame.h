@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "../../core/BatteryMonitor.h"
+#include "../../core/BleJson.h"
 #include "../../core/BleProfile.h"
 #include "../../core/GnssEpoch.h"
 #include "../../core/ImuSample.h"
@@ -21,17 +22,18 @@ namespace gnimu {
 
 // The Gnimu family's BLE layout, the same on every Gnimu device. The model and
 // manufacturer are left empty for App to fill from Config.h, and the DIS
-// revisions null for App to fill with this build's own.
-constexpr char kGnimuFamilyServiceUuid[] = "9074beb4-2f1a-4b5f-9818-fe2d2277ef05";
+// revisions null for App to fill with this build's own. The UUIDs are the
+// protocol's own (layout_v1.h).
+constexpr const char* kGnimuFamilyServiceUuid = gnimu_frame::v1::kServiceUuid;
 // The service's characteristics that a build of another protocol carries too,
 // without Frame and Schema.
 constexpr BleCharacteristic kGnimuDeviceInfoChar = {
-    kGnimuFamilyServiceUuid, "6d0adfef-8218-488a-a5f9-1ba05f422c22", kBleRead, BleText::DeviceInfo, nullptr};
+    kGnimuFamilyServiceUuid, gnimu_frame::v1::kDeviceInfoUuid, kBleRead, BleText::DeviceInfo, nullptr};
 constexpr BleCharacteristic kGnimuConsoleChar = {kGnimuFamilyServiceUuid,
-                                                 "10c6ca42-2889-4c3e-aa00-25211918ec8f",
+                                                 gnimu_frame::v1::kConsoleUuid,
                                                  kBleWrite | kBleNotify | kBleCommands, BleText::None, nullptr};
 constexpr BleCharacteristic kGnimuControlChar = {
-    kGnimuFamilyServiceUuid, "4a645ea2-aa0c-4854-9c5d-e8c60b38a3b1",
+    kGnimuFamilyServiceUuid, gnimu_frame::v1::kControlUuid,
     kBleWrite | kBleNotify | kBleEncrypted | kBleCommands, BleText::None, nullptr};
 // Characteristic i of `p` is `c`.
 constexpr bool bleIsChar(const BleProfile& p, uint8_t i, const BleCharacteristic& c) {
@@ -46,9 +48,9 @@ constexpr BleProfile kGnimuFrameProfile = {
     kGnimuFamilyServiceUuid,
     5,
     {
-        {kGnimuFamilyServiceUuid, "0752d3c3-ceaf-462f-a944-bcc06c57284b", kBleNotify | kBleRead,
+        {kGnimuFamilyServiceUuid, gnimu_frame::v1::kFrameUuid, kBleNotify | kBleRead,
          BleText::None, nullptr},
-        {kGnimuFamilyServiceUuid, "1c9b3945-10eb-4fd0-a5a4-b9d80842380d", kBleRead, BleText::Schema,
+        {kGnimuFamilyServiceUuid, gnimu_frame::v1::kSchemaUuid, kBleRead, BleText::Schema,
          nullptr},
         kGnimuDeviceInfoChar,
         kGnimuConsoleChar,
@@ -89,13 +91,9 @@ class GnimuFrameProtocol {
   // The Schema characteristic's JSON. `r` is the nav rate, since a frame goes
   // out with each epoch. Returns the length; truncated, never overrun.
   static size_t formatSchema(char* buf, size_t cap, bool hasBattery) {
-    char power[16] = "";
-    if (hasBattery) snprintf(power, sizeof(power), ",\"power\":%u", static_cast<unsigned>(kPowerFill));
-    const int n = snprintf(buf, cap, "{\"v\":1,\"d\":\"%s\",\"r\":%u,\"fill\":{\"gnss\":%u,\"imu\":%u%s}}",
-                           name(), static_cast<unsigned>(config::kGnssNavRateHz),
-                           static_cast<unsigned>(kGnssFill), static_cast<unsigned>(kImuFill), power);
-    if (n < 0 || cap == 0) return 0;
-    return static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : cap - 1;
+    const FillMask fills[] = {{"gnss", kGnssFill}, {"imu", kImuFill}, {"power", kPowerFill}};
+    return formatSchemaJson(buf, cap, gnimu_frame::v1::kSpecVersion, name(), config::kGnssNavRateHz, fills,
+                            hasBattery ? 3 : 2);
   }
 
   // The console's P: what an app with a fixed layout needs to read the frame,

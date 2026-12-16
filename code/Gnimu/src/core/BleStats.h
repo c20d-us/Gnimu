@@ -16,6 +16,7 @@ struct BleStats {
   uint32_t maxSendUs = 0;  // longest single send; C resets it
   uint32_t rxBytes = 0;    // bytes the peer wrote, queued for the loop
   uint32_t rxDropped = 0;  // bytes lost to a full inbound queue
+  uint16_t mtu = 0;        // the connected peer's MTU, 0 when not connected
 };
 
 }  // namespace gnimu

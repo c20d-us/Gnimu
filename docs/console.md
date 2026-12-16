@@ -325,12 +325,18 @@ If the data looks wrong, check these first. An axis that reads backwards, a rate
 | RT:                          168s | Loops:                      180511 |
 ==========================================================================
 Reset: software
-GNSS: epochs 3279, missed 0, max gap 60572μs, time steps 0
-GNSS: 3D fix, 6 SVs, hAcc 661mm, tAcc 24ns, pDOP 3.45
-IMU: up, Accel XYZ mG 0 0 1000, Gyro XYZ c°/s 4 0 -1
+GNSS: epochs 3279, missed 0,
+     max gap 60572μs, time steps 0
+GNSS: 3D fix, 6 SVs,
+     hAcc 661mm, tAcc 24ns, pDOP 3.45
+IMU: up, Accel XYZ mG 0 0 1000,
+     Gyro XYZ c°/s 4 0 -1
 IMU: trim locked, tilt 1.2°
-BLE: disconnected, sent 0, failed 0, refused 0, max send 0μs, rx 0 bytes, rx dropped 0
-Battery: 4.16V (last peak 4.16V), 100%, USB, charging, switch noise 0
+BLE: disconnected, MTU 0, sent 0, failed 0,
+     refused 0, max send 0μs,
+     rx 0 bytes, rx dropped 0
+Battery: 4.16V (last peak 4.16V), 100%, switch noise 0
+     USB, charging
 Console: dropped 0 bytes
 ```
 
@@ -354,6 +360,8 @@ The ESP32 has no battery, so its `battery` and `power` jobs show as disabled in 
 
 ### The lines below the table
 
+Each fits in 73 columns, so the report reads unwrapped on a phone over the BLE Console; a longer one continues on an indented line.
+
 | Line | What it shows |
 |---|---|
 | `Reset:` | Why the firmware started, as in the boot log. |
@@ -361,8 +369,8 @@ The ESP32 has no battery, so its `battery` and `power` jobs show as disabled in 
 | `GNSS:` (fix) | The current fix, satellites in use, horizontal and time accuracy, and pDOP. `(not yet OK)` means the receiver has a fix but doesn't yet consider it within its accuracy limits. `no epoch yet` means nothing has arrived since boot. |
 | `IMU:` (sample) | `up` or `down`, then the latest acceleration in milli-g and rotation in hundredths of a degree per second. At rest on a level surface, expect roughly `0 0 1000`. |
 | `IMU:` (trim) | `settling` until the self-calibration locks, then `locked`, with the mounting tilt it measured. |
-| `BLE:` | Connection state, packets sent, packets the BLE stack rejected, packets not sent because the connection couldn't carry them whole, the longest single send, and bytes written to the device by the app. |
-| `Battery:` | Battery boards only. Voltage, charge percentage, and any of `USB`, `charging`, `full`, `warning`, `critical`, `cutoff requested` that apply. `switch noise` counts power-switch readings rejected as noise. |
+| `BLE:` | Connection state, the connected app's MTU (0 when none), packets sent, packets the BLE stack rejected, packets not sent because the connection couldn't carry them whole, the longest single send, and bytes written to the device by the app. |
+| `Battery:` | Battery boards only. Voltage, charge percentage, and `switch noise`, the power-switch readings rejected as noise; then, on the next line, any of `USB`, `charging`, `full`, `warning`, `critical`, `cutoff requested` that apply. |
 | `Console:` | Bytes of console output dropped because the host stopped reading. The firmware drops output rather than wait for a stalled host. |
 
 A few `refused` BLE packets right after an app connects are normal: the receiver hasn't finished negotiating the packet size yet.

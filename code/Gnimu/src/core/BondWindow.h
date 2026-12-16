@@ -4,9 +4,7 @@
 
 #pragma once
 
-#include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
 
 namespace gnimu {
 
@@ -45,22 +43,6 @@ class BondWindow {
   uint32_t secondsLeft(uint32_t nowMs) const {
     const int32_t leftMs = static_cast<int32_t>(endMs_ - nowMs);
     return open_ && leftMs > 0 ? (static_cast<uint32_t>(leftMs) + 999) / 1000 : 0;
-  }
-
-  // The USB console's S line, such as "bonding window open for 87 s, 1 of 3
-  // bonds kept". Truncated, never overrun; returns the length.
-  size_t formatStatus(char* buf, size_t cap, uint8_t bonds, uint32_t nowMs) const {
-    const uint32_t left = secondsLeft(nowMs);
-    char window[40];
-    if (left) {
-      snprintf(window, sizeof(window), "bonding window open for %lu s", static_cast<unsigned long>(left));
-    } else {
-      snprintf(window, sizeof(window), "bonding window closed");
-    }
-    const int n = snprintf(buf, cap, "%s, %u of %u bonds kept", window, static_cast<unsigned>(bonds),
-                           static_cast<unsigned>(maxBonds_));
-    if (n < 0 || cap == 0) return 0;
-    return static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : cap - 1;
   }
 
  private:

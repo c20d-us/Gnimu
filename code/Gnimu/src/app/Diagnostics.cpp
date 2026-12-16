@@ -6,6 +6,7 @@
 
 #include <string.h>
 
+#include "../core/BleJson.h"
 #include "../core/GnssNames.h"
 #include "../core/TextOut.h"
 #include "../platform/BatteryPort.h"
@@ -209,9 +210,12 @@ size_t Diagnostics::formatVersion(char* buf, size_t cap) const {
 
 namespace {
 
-// Hundredths, rounded: the settings below are all two-decimal values, and the
-// console prints integers only.
-unsigned centi(float v) { return static_cast<unsigned>(v * 100.0f + 0.5f); }
+// A setting to hundredths, such as "0.33" or "3.30": they're all two-decimal
+// values, and the console prints integers only.
+void formatCenti(char* buf, size_t cap, float v) {
+  const CentiVolts c = centiVolts(v);
+  snprintf(buf, cap, "%lu.%02lu", c.whole, c.hundredths);
+}
 
 }  // namespace
 
@@ -228,66 +232,76 @@ void Diagnostics::putConfig(detail::Out& o) const {
 
   char axes[24];
   formatAxisMap(axes, sizeof(axes), ImuDevice::axisMap());
-  const unsigned accel = centi(config::kImuAccelAlpha), gyro = centi(config::kImuGyroAlpha);
-  o.put("Config: IMU axes %s, smoothing accel %u.%02u gyro %u.%02u\n", axes, accel / 100,
-        accel % 100, gyro / 100, gyro % 100);
+  char accel[8], gyro[8];
+  formatCenti(accel, sizeof(accel), config::kImuAccelAlpha);
+  formatCenti(gyro, sizeof(gyro), config::kImuGyroAlpha);
+  o.put("Config: IMU axes %s, smoothing accel %s gyro %s\n", axes, accel, gyro);
 
   o.put("Config: BLE %s, name \"%s %s\", TX power %d dBm\n", Protocol::name(),
         config::kBleNamePrefix, deviceId_, config::kBleTxPowerDbm);
 
   if (board::kHasBattery) {
-    const unsigned cutoff = centi(config::kBatteryCutoffV), critical = centi(config::kBatteryCriticalV),
-                   warning = centi(config::kBatteryWarningV), scale = centi(config::kBatteryFullScaleV),
-                   full = centi(config::kBatteryChargeFullV);
-    o.put("Config: battery cutoff %u.%02uV, critical %u.%02uV, warning %u.%02uV, "
-          "100%% at %u.%02uV, charged at %u.%02uV\n",
-          cutoff / 100, cutoff % 100, critical / 100, critical % 100, warning / 100,
-          warning % 100, scale / 100, scale % 100, full / 100, full % 100);
+    char cutoff[8], critical[8], warning[8], scale[8], full[8];
+    formatCenti(cutoff, sizeof(cutoff), config::kBatteryCutoffV);
+    formatCenti(critical, sizeof(critical), config::kBatteryCriticalV);
+    formatCenti(warning, sizeof(warning), config::kBatteryWarningV);
+    formatCenti(scale, sizeof(scale), config::kBatteryFullScaleV);
+    formatCenti(full, sizeof(full), config::kBatteryChargeFullV);
+    o.put("Config: battery cutoff %sV, critical %sV, warning %sV, 100%% at %sV, charged at %sV\n", cutoff,
+          critical, warning, scale, full);
   }
 }
 
 size_t Diagnostics::formatDeviceInfo(char* buf, size_t cap) const {
-  detail::Out o{buf, cap, 0};
-  const BuildInfo& b = buildInfo();
-  o.put("{\"v\":1,\"build\":{\"rev\":\"%s\",\"utc\":\"%s\",\"target\":\"%s\"},", b.revision, b.buildUtc,
-        b.target);
-
   char gnss[64];
   detail::Out g{gnss, sizeof(gnss), 0};
   for (unsigned i = 0; i < config::kConstellationCount; i++)
     g.put("%s%s", i ? "+" : "", config::gnssSystemName(config::kConstellationPriority[i]));
-  o.put("\"cfg\":{\"hardware\":\"%s\",\"gnss\":\"%s\",\"nav_hz\":%u,\"dyn_model\":\"%s\",\"min_elev\":%u,",
-        board::kHardwareName, gnss, static_cast<unsigned>(config::kGnssNavRateHz),
-        dynamicModelName(config::kGnssDynamicModel), static_cast<unsigned>(config::kGnssMinElevDeg));
-
-  char axes[24];
+  char navHz[8], minElev[8], axes[24], accel[8], gyro[8], txDbm[8];
+  snprintf(navHz, sizeof(navHz), "%u", static_cast<unsigned>(config::kGnssNavRateHz));
+  snprintf(minElev, sizeof(minElev), "%u", static_cast<unsigned>(config::kGnssMinElevDeg));
   formatAxisMap(axes, sizeof(axes), ImuDevice::axisMap());
-  const unsigned accel = centi(config::kImuAccelAlpha), gyro = centi(config::kImuGyroAlpha);
-  o.put("\"imu_axes\":\"%s\",\"accel_alpha\":%u.%02u,\"gyro_alpha\":%u.%02u,\"tx_dbm\":%d", axes,
-        accel / 100, accel % 100, gyro / 100, gyro % 100, config::kBleTxPowerDbm);
-
-  if (board::kHasBattery) {
-    const unsigned cutoff = centi(config::kBatteryCutoffV), critical = centi(config::kBatteryCriticalV),
-                   warning = centi(config::kBatteryWarningV), scale = centi(config::kBatteryFullScaleV),
-                   full = centi(config::kBatteryChargeFullV);
-    o.put(",\"batt_cutoff_v\":%u.%02u,\"batt_critical_v\":%u.%02u,\"batt_warn_v\":%u.%02u,"
-          "\"batt_full_v\":%u.%02u,\"batt_charged_v\":%u.%02u",
-          cutoff / 100, cutoff % 100, critical / 100, critical % 100, warning / 100, warning % 100,
-          scale / 100, scale % 100, full / 100, full % 100);
-  }
-  o.put("}");
+  formatCenti(accel, sizeof(accel), config::kImuAccelAlpha);
+  formatCenti(gyro, sizeof(gyro), config::kImuGyroAlpha);
+  snprintf(txDbm, sizeof(txDbm), "%d", config::kBleTxPowerDbm);
+  char cutoff[8], critical[8], warning[8], full[8], charged[8];
+  formatCenti(cutoff, sizeof(cutoff), config::kBatteryCutoffV);
+  formatCenti(critical, sizeof(critical), config::kBatteryCriticalV);
+  formatCenti(warning, sizeof(warning), config::kBatteryWarningV);
+  formatCenti(full, sizeof(full), config::kBatteryFullScaleV);
+  formatCenti(charged, sizeof(charged), config::kBatteryChargeFullV);
+  const CfgItem cfg[] = {
+      {"hardware", board::kHardwareName, true},
+      {"gnss", gnss, true},
+      {"nav_hz", navHz, false},
+      {"dyn_model", dynamicModelName(config::kGnssDynamicModel), true},
+      {"min_elev", minElev, false},
+      {"imu_axes", axes, true},
+      {"accel_alpha", accel, false},
+      {"gyro_alpha", gyro, false},
+      {"tx_dbm", txDbm, false},
+      // The battery's, on a board with one: the last five.
+      {"batt_cutoff_v", cutoff, false},
+      {"batt_critical_v", critical, false},
+      {"batt_warn_v", warning, false},
+      {"batt_full_v", full, false},
+      {"batt_charged_v", charged, false},
+  };
+  const size_t cfgCount = sizeof(cfg) / sizeof(cfg[0]) - (board::kHasBattery ? 0 : 5);
   // The BLE Console's commands, as a client may write them. S only with
   // Control, whose bonds it reports.
+  const char* console = nullptr;
   if (Protocol::kConsoleChar != kBleNoChar) {
-    o.put(",\"console\":[\"D\",\"E\",\"E 10\",\"V\",\"P\",%s\"20\"]",
-          Protocol::kControlChar != kBleNoChar ? "\"S\"," : "");
+    console = Protocol::kControlChar != kBleNoChar ? "[\"D\",\"E\",\"E 10\",\"V\",\"P\",\"S\",\"20\"]"
+                                                   : "[\"D\",\"E\",\"E 10\",\"V\",\"P\",\"20\"]";
   }
   // Control's commands; O only where System OFF exists.
+  const char* control = nullptr;
   if (Protocol::kControlChar != kBleNoChar) {
-    o.put(",\"control\":[\"R\",%s\"C\",\"B\",\"U\",\"T\",\"G\"]", board::kHasBattery ? "\"O\"," : "");
+    control = board::kHasBattery ? "[\"R\",\"O\",\"C\",\"B\",\"U\",\"T\",\"G\"]"
+                                 : "[\"R\",\"C\",\"B\",\"U\",\"T\",\"G\"]";
   }
-  o.put("}");
-  return o.len;
+  return formatDeviceInfoJson(buf, cap, buildInfo(), cfg, cfgCount, console, control);
 }
 
 }  // namespace gnimu

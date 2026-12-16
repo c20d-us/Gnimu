@@ -8,7 +8,6 @@
 
 #include "GnssFeed.h"
 #include "PowerPolicy.h"
-#include "StatusLed.h"
 
 namespace gnimu {
 
@@ -162,35 +161,6 @@ inline JobSet jobsFor(RunState s, const RunConfig& c) {
   j.led = true;
   j.console = true;
   return j;
-}
-
-// What the LED needs besides the state, already gated on a valid battery
-// reading (all false without one).
-struct LedInputs {
-  bool batteryCritical;
-  bool batteryWarning;
-  bool chargeFull;
-  bool bleConnected;
-};
-
-inline LedState ledStateFor(RunState s, const LedInputs& in) {
-  switch (s) {
-    case RunState::Running:
-      // A battery problem outranks the BLE status: it matters whatever the
-      // client is doing. Charging isn't shown here - only in CHARGE_ONLY.
-      if (in.batteryCritical) return LedState::BatteryCritical;
-      if (in.batteryWarning) return LedState::BatteryWarning;
-      return in.bleConnected ? LedState::Connected : LedState::Advertising;
-    case RunState::Fault:
-      return LedState::Fault;
-    case RunState::BatteryWait:
-      return LedState::BatteryWait;
-    case RunState::ChargeOnly:
-      return in.chargeFull ? LedState::Charged : LedState::Charging;
-    case RunState::Starting:
-      return LedState::Off;
-  }
-  return LedState::Off;
 }
 
 // The final boot line's state name.

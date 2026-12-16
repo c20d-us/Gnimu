@@ -5,38 +5,42 @@
 #pragma once
 
 #include <stdint.h>
+#include <string.h>
+
+#include "ConsoleReply.h"
 
 namespace gnimu {
 
-// Two presses for a command that erases something. The first press arms it,
-// the same command pressed again inside the window confirms it, and any other
-// command in between, or running out the window, drops it. Commands that only
-// interrupt, like a restart, don't use it.
+// A command that erases something takes two writes (Gnimu protocol,
+// Control, Confirming), over Control and on the USB console alike: the first
+// is answered "confirm", and the same command again within `windowMs` goes
+// ahead. Any other command in between, or the time running out, cancels it.
+// Commands are told apart by a line naming the command and its argument:
+// Control's echo line, or the USB console's own. Pure logic.
 class ConfirmWindow {
  public:
   explicit ConfirmWindow(uint32_t windowMs) : windowMs_(windowMs) {}
 
-  // True when `command` confirms an earlier press of itself. Otherwise it arms
-  // `command`, replacing whatever was armed, and returns false.
-  bool press(uint8_t command, uint32_t nowMs) {
-    if (armed_ && command == command_ && static_cast<int32_t>(nowMs - deadlineMs_) < 0) {
-      armed_ = false;
-      return true;
+  // Every command that runs, by its line. True: go ahead. False: ask for
+  // the second write (`needsConfirm` and not yet confirmed).
+  bool check(const char (&echo)[kConsoleEchoBytes + 1], bool needsConfirm, uint32_t nowMs) {
+    const bool confirmed = armed_ && nowMs - armedMs_ < windowMs_ && strcmp(echo, echo_) == 0;
+    armed_ = needsConfirm && !confirmed;
+    if (armed_) {
+      memcpy(echo_, echo, sizeof(echo_));
+      armedMs_ = nowMs;
     }
-    armed_ = true;
-    command_ = command;
-    deadlineMs_ = nowMs + windowMs_;
-    return false;
+    return !needsConfirm || confirmed;
   }
 
-  // Another command was entered.
+  // The client left: what it asked for goes with it.
   void cancel() { armed_ = false; }
 
  private:
   uint32_t windowMs_;
-  uint32_t deadlineMs_ = 0;
-  uint8_t command_ = 0;
   bool armed_ = false;
+  uint32_t armedMs_ = 0;
+  char echo_[kConsoleEchoBytes + 1] = {};
 };
 
 }  // namespace gnimu
