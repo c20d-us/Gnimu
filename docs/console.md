@@ -1,10 +1,13 @@
 # Console and diagnostics
 
-The firmware talks over the USB serial port at **115200 baud**. Open the Arduino IDE's Serial Monitor, or any serial terminal, and you get three things:
+The firmware talks over the USB serial port at **115200 baud**. Open the Arduino IDE's Serial Monitor, any serial terminal, or `scripts/monitor.sh`, and you get four things:
 
 - a **boot log** that reports every start-up step;
 - an on-demand **diagnostics report**;
-- an optional **1Hz status line**.
+- an optional **1Hz status line**;
+- an **event log** that keeps the boot log and every message since, to read back later.
+
+On a [Gnimu-protocol](gnimu-protocol.md#console) build the same reports can also be read over BLE, from the Console characteristic.
 
 Once it's running, the firmware prints nothing unless you ask or something goes wrong. The console is never needed for normal use; it's there for building, bench testing, and troubleshooting.
 
@@ -12,25 +15,30 @@ Once it's running, the firmware prints nothing unless you ask or something goes 
 
 ## Commands
 
-Type a command and press **Enter**. Set the terminal to send a line ending (CR, LF, or both all work). Commands are single upper-case letters.
+Type a command and press **Enter**. Set the terminal to send a line ending (CR, LF, or both all work). Commands are single letters, upper or lower case, and `E` can take a number.
 
 | Command | What it does |
 |---|---|
 | `D` | Prints the [diagnostics report](#the-diagnostics-report). |
 | `C` | Clears the statistics counters, so the next report covers only what happens from now on. |
-| `V` | Prints [what the device is](#what-the-device-is): the build line, the device ID, and the settings the firmware was built with. A BLE client can [read the same text](device-commands.md#reading-the-configuration) on a RaceBox build, and the same information as JSON ([Device info](gnimu-protocol.md#device-info)) on a Gnimu-protocol build. |
+| `V` | Prints [what the device is](#what-the-device-is): the build line, the device ID, and the settings the firmware was built with. A BLE client can read the same text over the [Console](gnimu-protocol.md#console), and the same information as JSON from [Device info](gnimu-protocol.md#device-info). |
 | `L` | Turns the [status line](#the-status-line) on or off. Left on, it stops by itself after 3600 lines (one hour). |
 | `T` | Drops the locked [IMU trim](imu-trim.md) and measures a new one at the next stop. Does nothing if no trim has locked yet. |
 | `R` | Restarts the device. The next boot's `Reset:` line says `Restart requested`. |
 | `G` | Erases the receiver's saved settings and satellite data, then restarts the device. Because it erases something, the first press only asks: send `G` again within 10 seconds to go ahead, and any other command cancels it. The next boot finds a blank receiver and configures it again, with a run of ⏬ lines, and the first fix takes longer than usual. It does nothing unless the device is running, and it never touches the receiver's [OTP clock setting](#the-cpu-clock-line). |
 | `O` | Puts the device into System OFF, on battery boards. Cycle the switch or USB to start it again. Other boards say it isn't available. |
+| `E` | Prints the [event log](#the-event-log). `E` and a number, such as `E 20`, prints only its last that many lines (1 to 3600). |
+| `P` | Prints what an app needs to read the BLE frame: on a Gnimu-protocol build, the service, characteristic and each field's offset, type and scale ([example](gnimu-protocol.md#app-setup)). RaceBox apps set themselves up, so a RaceBox build says there is nothing to enter. |
+| `S` | Whether the [bonding window](gnimu-protocol.md#pairing-and-the-bonding-window) is open, and how many of the 3 bonds are kept. |
+| `B` | Opens the bonding window for 2 minutes, so another phone can pair. With all 3 bonds kept, it says so and doesn't open. |
+| `U` | Forgets every bond, and drops any connection. Like `G`, the first press only asks: send `U` again within 10 seconds. Each phone then has to forget the device (on iOS, Forget This Device) before it can pair again. |
 | a number | Prints exactly that many status lines, 1 to 3600, then stops. `0` stops the status line. |
 
 Anything else is rejected whole and reported, so a stray keypress does nothing:
 
 ```
 Console: unrecognised input 'x'
-Console: count must be 0-3600
+Console: number out of range - a count is 0-3600, E takes 1-3600
 ```
 
 The firmware prints the command list at the end of the boot log as a reminder.
@@ -49,6 +57,8 @@ The log runs in this order:
 4. **IMU and BLE.** The IMU start-up, then BLE, which is started last and ends with advertising.
 5. **Jobs.** One line per job with how often it runs and its time budget, or `disabled`.
 6. **State and commands.** The state the firmware ended up in, and the command list.
+
+A current build also logs `BLE: bonding window open for 120 s` once BLE is advertising, and the `S`, `B`, `U` line in the command list; the two boots below predate them.
 
 Here is a complete boot of each board. Both GNSS receivers had been configured on an earlier boot, so every setting shows ✅.
 
@@ -120,6 +130,7 @@ Job console: every 10000 us, budget 2000 us
 Running.
 Commands end with Enter: D = report, C = clear statistics counters, V = version, T = re-trim IMU, R = restart, G = reset GNSS.
 L = 1s status on/off (up to 3600 lines), N = N status reports (0-3600).
+E = event log (E n = its last n lines), P = protocol setup for an app.
 ```
 
 </details>
@@ -197,6 +208,7 @@ Job console: every 10000 us, budget 2000 us
 Running.
 Commands end with Enter: D = report, C = clear statistics counters, V = version, T = re-trim IMU, R = restart, G = reset GNSS, O = System OFF.
 L = 1s status on/off (up to 3600 lines), N = N status reports (0-3600).
+E = event log (E n = its last n lines), P = protocol setup for an app.
 ```
 
 </details>
@@ -238,6 +250,29 @@ If start-up can't finish, the log says why and the firmware stays in a fault sta
 The firmware does not retry by itself in a fault state; power-cycle the device, or send `R`, once the cause is fixed. The commands still work, so `D` and `V` are available while you investigate.
 
 If the receiver was working and then goes quiet for two seconds, the firmware restarts itself instead, which runs the whole start-up again.
+
+---
+
+## The event log
+
+Everything the firmware logs, from the first boot line on, is also kept in memory, so `E` can show it later: the boot log even if nothing was listening over USB when it ran, and every message since. It's kept whether or not a host is connected, so a device that booted on battery still has its boot log when you plug it in, or read it over [BLE](gnimu-protocol.md#console).
+
+```
+Boot log:
+         0.004  BUILD,version=2.0.0-rc1,revision=7f7efe5f4d6a,utc=2026-10-11T17:27:43Z,target=esp32
+         0.004  Device ID: 0301821570
+…
+         1.530  Running.
+Events:
+        92.117  BLE: client connected
+       640.904  BLE: client disconnected
+```
+
+- **Each line starts with the time since boot,** in seconds and milliseconds.
+- **The boot lines are kept whole,** the first 4 KB of them, which holds a whole boot log. Everything after goes into a rolling 8 KB that keeps the most recent lines, and `E` ends with how many older ones were dropped.
+- **A line repeated straight after itself is kept once,** followed by `(repeated n more times)`.
+- **Reports aren't logged.** `D`, `V`, `P`, the status line and `E` itself print without being added, so reading the log doesn't fill it. The `V` lines at the top of the boot log are the exception.
+- **It starts again at each boot.**
 
 ---
 

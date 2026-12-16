@@ -6,42 +6,43 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "../../core/BatteryMonitor.h"
 #include "../../core/BleProfile.h"
 #include "../../core/GnssEpoch.h"
 #include "../../core/ImuSample.h"
 #include "../../core/RaceBoxEncoder.h"
+#include "GnimuFrame.h"
 
 namespace gnimu {
 
 constexpr char kNusServiceUuid[] = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
-// The Gnimu service: the device's configuration as text, read on demand
-// (docs/device-commands.md). Its own service, so RaceBox clients never see
-// anything unfamiliar in theirs, and not advertised: a client finds it by
-// discovering services once connected.
-constexpr char kGnimuServiceUuid[] = "20D21CDE-F59E-41F1-9BCA-5BDE69876C8B";
 
-// The RaceBox data protocol's BLE layout. The model and manufacturer are left
-// empty: App fills them from Config.h, the one place the device's identity is
-// set.
+// The RaceBox data protocol's BLE layout, plus the Gnimu service without Frame
+// and Schema: Device info, Console and Control, as on a Gnimu-protocol build.
+// The Gnimu service is its own, so RaceBox clients never see anything
+// unfamiliar in theirs, and isn't advertised: a client finds it by discovering
+// services once connected. The model and manufacturer are left empty: App
+// fills them from Config.h, the one place the device's identity is set.
 constexpr BleProfile kRaceBoxProfile = {
     "",
     "",
     "3.3",
     "1",
     kNusServiceUuid,
-    3,
+    5,
     {
         {kNusServiceUuid, "6E400003-B5A3-F393-E0A9-E50E24DCCA9E", kBleNotify, BleText::None, nullptr},
         {kNusServiceUuid, "6E400002-B5A3-F393-E0A9-E50E24DCCA9E", kBleWrite, BleText::None, nullptr},
-        {kGnimuServiceUuid, "689E54CD-60B0-473A-B049-A5E02A2716E0", kBleRead, BleText::ConfigReport,
-         nullptr},
+        kGnimuDeviceInfoChar,
+        kGnimuConsoleChar,
+        kGnimuControlChar,
     },
 };
 
 // The RaceBox data protocol: its BLE layout, its 88-byte data packet, and its
-// inbound commands (none handled yet). Pure - no hardware - so it's
+// inbound commands (none handled). Pure - no hardware - so it's
 // host-testable; App hands the encoded packet to BLE.
 class RaceBoxProtocol {
  public:
@@ -50,12 +51,22 @@ class RaceBoxProtocol {
   using Packet = uint8_t[kPacketBytes];
 
   // Positions in kRaceBoxProfile's list.
-  enum : uint8_t { kTx, kRx, kConfig, kCharCount };
+  enum : uint8_t { kTx, kRx, kDeviceInfo, kConsole, kControl, kCharCount };
   static constexpr uint8_t kDataChar = kTx;  // packets go out here
   static constexpr uint8_t kRxChar = kRx;    // the client's writes arrive here
+  static constexpr uint8_t kConsoleChar = kConsole;
+  static constexpr uint8_t kControlChar = kControl;
 
   static const BleProfile& profile() { return kRaceBoxProfile; }
   static const char* name() { return "RaceBox"; }
+
+  // The console's P. RaceBox apps set themselves up from the device's name.
+  static size_t formatSetup(char* buf, size_t cap, bool) {
+    const int n = snprintf(buf, cap, "%s Protocol: apps that speak it set themselves up - nothing to enter\n",
+                           name());
+    if (n < 0 || cap == 0) return 0;
+    return static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : cap - 1;
+  }
 
   // `battery` is nullptr on boards without one. RaceBox carries no device
   // time, so `nowUs` goes unused; it keeps App's call the same for every
@@ -72,8 +83,8 @@ class RaceBoxProtocol {
     return static_cast<uint8_t>((b->percent & 0x7F) | (isCharging(*b, usbPresent) ? 0x80 : 0));
   }
 
-  // Bytes the client wrote. No RaceBox commands are handled yet, so they're
-  // dropped here; the command decoder goes in this class.
+  // Bytes the client wrote to RX. No RaceBox commands are handled, so they're
+  // dropped here.
   void onRx(const uint8_t*, size_t) {}
 
  private:
@@ -87,5 +98,9 @@ static_assert(bleNotifies(kRaceBoxProfile, RaceBoxProtocol::kDataChar),
               "RaceBox sends on a notify characteristic");
 static_assert(bleWritableOrNone(kRaceBoxProfile, RaceBoxProtocol::kRxChar),
               "RaceBox reads from a writable characteristic");
+static_assert(bleIsChar(kRaceBoxProfile, RaceBoxProtocol::kDeviceInfo, kGnimuDeviceInfoChar) &&
+                  bleIsChar(kRaceBoxProfile, RaceBoxProtocol::kConsoleChar, kGnimuConsoleChar) &&
+                  bleIsChar(kRaceBoxProfile, RaceBoxProtocol::kControlChar, kGnimuControlChar),
+              "RaceBox's Gnimu characteristics are where its names say");
 
 }  // namespace gnimu

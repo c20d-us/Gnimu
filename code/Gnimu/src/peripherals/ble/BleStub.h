@@ -27,9 +27,18 @@ class BleStub {
   bool connected() const { return false; }
   bool send(uint8_t, const uint8_t*, size_t) { return false; }
   size_t read(uint8_t, uint8_t*, size_t) { return 0; }
+  BleSend sendText(uint8_t, const char*, size_t) { return BleSend::NotListening; }
+  uint16_t mtu() const { return 23; }
   void setBatteryPercent(uint8_t) {}
   BleStats stats() const { return {}; }
   void clearStats() {}
+  void setPairingAllowed(bool) {}
+  bool takeBondAdded() { return false; }
+  bool takePairingRefused() { return false; }
+  uint8_t bondCount() const { return 0; }
+  bool clientBonded() const { return false; }
+  void clearBonds() {}
+  bool forgetOtherBonds() { return false; }
 };
 
 }  // namespace gnimu

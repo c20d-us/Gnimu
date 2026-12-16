@@ -135,6 +135,13 @@ Add `--monitor` to open the serial console on the same port once the upload fini
 scripts/flash.sh nrf52840 --monitor
 ```
 
+**Opening the console on its own.** [`scripts/monitor.sh`](../scripts/monitor.sh) opens the console of whichever board is connected over USB. With several connected, it lists them with a number by each and asks which. An argument narrows the list to ports whose name contains it, such as `usbmodem` for the XIAO. When the board restarts and its port goes away, the script waits up to 30 seconds for it to come back and reopens it, so one session runs through restarts and uploads; unplugged for longer, the session ends. Press Ctrl-C to quit:
+
+```bash
+scripts/monitor.sh
+scripts/monitor.sh usbmodem
+```
+
 **XIAO nRF52840.** With one XIAO connected, the script finds its port by itself. The upload resets the board into its bootloader, as it does from the IDE; if that fails, double-tap the XIAO's reset button and run the script again.
 
 **ESP32.** A dev board's USB-serial chip doesn't say what board it's on, so name the port:

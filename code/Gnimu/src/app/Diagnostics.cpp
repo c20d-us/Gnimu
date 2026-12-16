@@ -4,6 +4,8 @@
 
 #include "Diagnostics.h"
 
+#include <string.h>
+
 #include "../core/GnssNames.h"
 #include "../core/TextOut.h"
 #include "../platform/BatteryPort.h"
@@ -44,7 +46,7 @@ void Diagnostics::handle(const ConsoleCommand& cmd) {
     case CommandKind::Clear:
       // The counters were just cleared, so the old baselines would read as a
       // backwards jump; measure the next line from now instead.
-      if (statusRemaining_ != 0) {
+      if (statusRemaining_ != 0 || bleStatusRemaining_ != 0) {
         const uint64_t now = PlatformClock::nowUs();
         gnssRate_.reset(feed_.epochs().epochs(), now);
         bleRate_.reset(ble_.stats().sent, now);
@@ -53,10 +55,19 @@ void Diagnostics::handle(const ConsoleCommand& cmd) {
     case CommandKind::Version:
       printVersion();
       break;
+    case CommandKind::Protocol:
+      printProtocol();
+      break;
+    case CommandKind::Events:
+      console_.printEvents(cmd.hasArg ? cmd.arg : 0);
+      break;
     case CommandKind::Retrim:
     case CommandKind::Restart:
     case CommandKind::SystemOff:
     case CommandKind::GnssReset:
+    case CommandKind::BondStatus:
+    case CommandKind::BondWindow:
+    case CommandKind::ForgetBonds:
       break;  // App acts on these
     case CommandKind::ToggleStatus:
       // A second 'L' stops whatever's running; otherwise it starts the
@@ -72,26 +83,79 @@ void Diagnostics::handle(const ConsoleCommand& cmd) {
   }
 }
 
-void Diagnostics::tick(uint64_t nowUs) {
-  if (statusRemaining_ == 0 || nowUs < nextStatusDueUs_) return;
-  printStatus(nowUs);
+size_t Diagnostics::tick(uint64_t nowUs, char* bleLine, size_t cap) {
+  if ((statusRemaining_ == 0 && bleStatusRemaining_ == 0) || nowUs < nextStatusDueUs_) return 0;
+  // Formatted once for whichever side asked: the rate trackers measure from
+  // one line to the next.
+  const StatusRates rates = {bleRate_.sampleCentiHz(ble_.stats().sent, nowUs),
+                             gnssRate_.sampleCentiHz(feed_.epochs().epochs(), nowUs)};
+  char line[kStatusLineMaxBytes];
+  const size_t n = formatStatus(line, sizeof(line), snapshot(nowUs), rates);
+  size_t bleLen = 0;
+  if (statusRemaining_ != 0) {
+    console_.print(line, n);
+    statusRemaining_--;
+  }
+  if (bleStatusRemaining_ != 0) {
+    bleLen = n < cap ? n : cap - 1;
+    memcpy(bleLine, line, bleLen);
+    bleStatusRemaining_--;
+  }
   // Fixed grid, not "now + period": scheduling from now would let every
   // line land up to a console tick later than the last, slipping a whole
   // second of RT every ~100 lines. After a long stall, resync to the next
   // grid point rather than firing a burst of catch-up lines.
   nextStatusDueUs_ += config::kStatusPeriodUs;
   if (nextStatusDueUs_ <= nowUs) nextStatusDueUs_ = nextStatusGridUs(nowUs);
-  statusRemaining_--;
+  return bleLen;
 }
 
+void Diagnostics::startStatusGrid() {
+  const uint64_t now = PlatformClock::nowUs();
+  gnssRate_.reset(feed_.epochs().epochs(), now);
+  bleRate_.reset(ble_.stats().sent, now);
+  nextStatusDueUs_ = firstStatusGridUs(now);
+}
+
+// Either side starting its lines starts the grid, unless the other side's
+// are already running on it.
 void Diagnostics::armStatus(uint32_t count) {
+  const bool wasOff = statusRemaining_ == 0 && bleStatusRemaining_ == 0;
   statusRemaining_ = count;
-  if (count != 0) {
-    const uint64_t now = PlatformClock::nowUs();
-    gnssRate_.reset(feed_.epochs().epochs(), now);
-    bleRate_.reset(ble_.stats().sent, now);
-    nextStatusDueUs_ = firstStatusGridUs(now);
+  if (count != 0 && wasOff) startStatusGrid();
+}
+
+void Diagnostics::armBleStatus(uint32_t count) {
+  const bool wasOff = statusRemaining_ == 0 && bleStatusRemaining_ == 0;
+  bleStatusRemaining_ = count;
+  if (count != 0 && wasOff) startStatusGrid();
+}
+
+size_t Diagnostics::formatReply(const ConsoleCommand& cmd, char* buf, size_t cap) {
+  switch (cmd.kind) {
+    case CommandKind::Report: {
+      const JobTable jobs = {jobs_, stats_, jobCount_, loops_};
+      return formatReport(buf, cap, jobs, snapshot(PlatformClock::nowUs()));
+    }
+    case CommandKind::Version:
+      return formatVersion(buf, cap);
+    case CommandKind::Protocol:
+      return Protocol::formatSetup(buf, cap, board::kHasBattery);
+    case CommandKind::Events:
+      return console_.formatEvents(buf, cap, cmd.hasArg ? cmd.arg : 0);
+    case CommandKind::None:
+    case CommandKind::Clear:
+    case CommandKind::ToggleStatus:
+    case CommandKind::Retrim:
+    case CommandKind::Restart:
+    case CommandKind::SystemOff:
+    case CommandKind::GnssReset:
+    case CommandKind::BondStatus:
+    case CommandKind::BondWindow:
+    case CommandKind::ForgetBonds:
+      break;
   }
+  return 0;
 }
 
 DeviceStatus Diagnostics::snapshot(uint64_t nowUs) const {
@@ -118,16 +182,16 @@ void Diagnostics::printReport() {
   console_.printReport(jobs, snapshot(PlatformClock::nowUs()));
 }
 
-void Diagnostics::printStatus(uint64_t nowUs) {
-  const StatusRates rates = {bleRate_.sampleCentiHz(ble_.stats().sent, nowUs),
-                             gnssRate_.sampleCentiHz(feed_.epochs().epochs(), nowUs)};
-  console_.printStatus(snapshot(nowUs), rates);
+void Diagnostics::printProtocol() {
+  // Static, not on the loop's few-KB stack.
+  static char text[kReportMaxBytes];
+  console_.print(text, Protocol::formatSetup(text, sizeof(text), board::kHasBattery));
 }
 
-void Diagnostics::printVersion() {
+void Diagnostics::printVersion(bool keep) {
   // Static, not on the loop's few-KB stack.
   static char text[kBleTextMaxBytes];
-  console_.print(text, formatVersion(text, sizeof(text)));
+  console_.print(text, formatVersion(text, sizeof(text)), keep);
 }
 
 size_t Diagnostics::formatVersion(char* buf, size_t cap) const {
@@ -211,7 +275,18 @@ size_t Diagnostics::formatDeviceInfo(char* buf, size_t cap) const {
           cutoff / 100, cutoff % 100, critical / 100, critical % 100, warning / 100, warning % 100,
           scale / 100, scale % 100, full / 100, full % 100);
   }
-  o.put("}}");
+  o.put("}");
+  // The BLE Console's commands, as a client may write them. S only with
+  // Control, whose bonds it reports.
+  if (Protocol::kConsoleChar != kBleNoChar) {
+    o.put(",\"console\":[\"D\",\"E\",\"E 10\",\"V\",\"P\",%s\"20\"]",
+          Protocol::kControlChar != kBleNoChar ? "\"S\"," : "");
+  }
+  // Control's commands; O only where System OFF exists.
+  if (Protocol::kControlChar != kBleNoChar) {
+    o.put(",\"control\":[\"R\",%s\"C\",\"B\",\"U\",\"T\",\"G\"]", board::kHasBattery ? "\"O\"," : "");
+  }
+  o.put("}");
   return o.len;
 }
 

@@ -11,6 +11,7 @@
 #include "SystemConfig.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 namespace gnimu {
 
@@ -29,13 +30,17 @@ ConsoleCommand Console::poll() {
         continue;
       case EntryKind::Command:
         result.kind = r.cmd;
+        result.hasArg = r.hasArg;
+        result.arg = r.arg;
         break;
       case EntryKind::Count:
         result.hasCount = true;
         result.count = r.count;
         break;
       case EntryKind::TooLarge:
-        log("Console: count must be 0-%lu", static_cast<unsigned long>(config::kStatusMaxCount));
+        log("Console: number out of range - a count is 0-%lu, E takes 1-%lu",
+            static_cast<unsigned long>(config::kStatusMaxCount),
+            static_cast<unsigned long>(config::kStatusMaxCount));
         break;
       case EntryKind::Unrecognised:
         log("Console: unrecognised input '%s%s'", entry_.text(), entry_.truncated() ? "\xE2\x80\xA6" : "");
@@ -55,11 +60,6 @@ void Console::printReport(const JobTable& jobs, const DeviceStatus& status) {
   emit(buf, formatReport(buf, sizeof(buf), jobs, status));
 }
 
-void Console::printStatus(const DeviceStatus& status, const StatusRates& rates) {
-  char buf[kStatusLineMaxBytes];
-  emit(buf, formatStatus(buf, sizeof(buf), status, rates));
-}
-
 void Console::flush() {
   Serial.flush();
   // flush() hands the bytes to USB/UART; the short wait lets them actually
@@ -75,8 +75,46 @@ void Console::log(const char* fmt, ...) {
   va_end(ap);
   // vsnprintf returns the untruncated length; the buffer holds one less than
   // its size.
-  const size_t n = r < 0 ? 0 : static_cast<size_t>(r);
-  emit(buf, n < sizeof(buf) ? n : sizeof(buf) - 1);
+  size_t n = r < 0 ? 0 : static_cast<size_t>(r);
+  if (n >= sizeof(buf)) n = sizeof(buf) - 1;
+  keep(buf, n);
+  emit(buf, n);
+}
+
+void Console::print(const char* text, size_t n, bool keepIt) {
+  if (keepIt) {
+    size_t start = 0;
+    for (size_t i = 0; i <= n; i++) {
+      if (i < n && text[i] != '\n') continue;
+      if (i > start) keep(text + start, i - start);
+      start = i + 1;
+    }
+  }
+  emit(text, n);
+}
+
+// Kept whether or not a host is listening: a device booted on battery still
+// has its boot log for whoever connects later.
+void Console::keep(const char* line, size_t len) {
+  events_.add(static_cast<uint32_t>(PlatformClock::nowUs() / 1000), line, len);
+}
+
+void Console::printEvents(size_t lastN) {
+  events_.forEachLine([this](const char* text, size_t n) { emit(text, n); }, lastN);
+}
+
+size_t Console::formatEvents(char* buf, size_t cap, size_t lastN) const {
+  size_t len = 0;
+  events_.forEachLine(
+      [&](const char* text, size_t n) {
+        if (cap == 0 || len + n + 2 > cap) return;
+        memcpy(buf + len, text, n);
+        len += n;
+        buf[len++] = '\n';
+        buf[len] = '\0';
+      },
+      lastN);
+  return len;
 }
 
 // Sends text to the console a line at a time, each ending in CR+LF whatever

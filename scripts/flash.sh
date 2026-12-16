@@ -14,7 +14,8 @@
 # what was built, stamp and all.
 #
 # --monitor opens the serial console on the same port once the upload is done,
-# so the boot log is there to read (Ctrl-C to quit).
+# so the boot log is there to read, and reopens it across restarts (see
+# scripts/monitor.sh; Ctrl-C to quit).
 #
 # Without a port, uses the one connected board that identifies itself as this
 # board type. The XIAO does; an ESP32 dev board's USB-serial chip doesn't, so
@@ -105,16 +106,6 @@ echo "Flashing $dir/$image to $port"
 echo "$board$variant: flashed"
 
 if [[ $monitor -eq 1 ]]; then
-  # The board resets after an upload and its port can take a moment to come
-  # back, so wait for it rather than failing on the first try.
-  for _ in $(seq 1 50); do
-    [[ -e "$port" ]] && break
-    sleep 0.2
-  done
-  if [[ ! -e "$port" ]]; then
-    echo "$port did not come back after the upload; find the port and open the monitor yourself" >&2
-    exit 1
-  fi
-  echo "Opening console on $port at 115200 baud (Ctrl-C to quit)"
-  exec "$cli" monitor --config-file arduino-cli.yaml --port "$port" --config baudrate=115200
+  # The board is restarting after the upload; monitor.sh waits for its port.
+  exec scripts/monitor.sh "$port"
 fi

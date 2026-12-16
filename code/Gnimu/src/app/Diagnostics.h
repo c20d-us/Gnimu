@@ -21,10 +21,12 @@
 
 namespace gnimu {
 
-// The console's reporting side: the D report, the 1 s status line, and the
-// V lines (build, device ID, the receiver's clock and the build's settings). It only reads the modules it reports on; App
-// routes each command, clears its own state on Clear, and passes every command
-// here too, so each owner resets only what it owns.
+// The console's reporting side: the D report, the 1 s status line, the V
+// lines (build, device ID, the receiver's clock and the build's settings),
+// the P protocol setup and the E event log, for USB and the BLE Console alike.
+// It only reads the modules it reports on; App routes each command, clears
+// its own state on Clear, and passes every command here too, so each owner
+// resets only what it owns.
 class Diagnostics {
  public:
   // Everything is referenced, not copied, and must outlive this object.
@@ -47,38 +49,48 @@ class Diagnostics {
         deviceId_(deviceId),
         reset_(reset) {}
 
-  // One poll's result: Report, Version, ToggleStatus and a count act here;
-  // Clear re-baselines the status line's rate trackers (App clears the
-  // counters themselves first).
+  // One USB poll's result: Report, Version, Protocol, Events, ToggleStatus
+  // and a count act here; Clear re-baselines the status line's rate trackers
+  // (App clears the counters themselves first).
   void handle(const ConsoleCommand& cmd);
-  // Prints the status line when one is due.
-  void tick(uint64_t nowUs);
+  // Prints the status line when one is due. Returns the same line for the BLE
+  // Console when it has asked for one (armBleStatus), else 0.
+  size_t tick(uint64_t nowUs, char* bleLine, size_t cap);
+  // A BLE Console count: that many status lines for BLE, 0 to stop. Counted
+  // apart from USB's, on the same once-a-second grid.
+  void armBleStatus(uint32_t count);
+  // The text of a report command over BLE: D, V, P and E. 0 for any other.
+  // Truncated, never overrun.
+  size_t formatReply(const ConsoleCommand& cmd, char* buf, size_t cap);
 
   // What this device is: the build, the device ID, the receiver's CPU clock
   // once it has been read, and the settings the build was compiled with. The V
-  // command, and the top of the boot log, which prints before the clock is read.
-  void printVersion();
+  // command, and the top of the boot log, which prints before the clock is
+  // read; `keep` adds it to the event log there.
+  void printVersion(bool keep = false);
   // The same text for `buf`, lines separated by '\n'; truncated, never
   // overrun. What a BLE client reads from the config characteristic. Returns
   // the length.
   size_t formatVersion(char* buf, size_t cap) const;
   // The same settings as JSON, for the Gnimu protocol's Device info
-  // characteristic: the build, then the settings as a flat "cfg" object.
-  // Truncated, never overrun. Returns the length.
+  // characteristic: the build, then the settings as a flat "cfg" object, then
+  // the BLE Console's commands when it has one. Truncated, never overrun.
+  // Returns the length.
   size_t formatDeviceInfo(char* buf, size_t cap) const;
 
  private:
-  // Arms (or disarms, with count == 0) periodic status reporting and resets
-  // the rate trackers' baseline so the first line's Hz reflects only the
-  // interval after arming, not however long events have been accumulating.
+  // Arms (or disarms, with count == 0) USB status reporting. Starting either
+  // side's lines resets the rate trackers' baseline, so the first line's Hz
+  // reflects only the interval after arming.
   void armStatus(uint32_t count);
+  void startStatusGrid();
   // One "Config:" line per group of settings. They are compile-time values,
   // shown so a device can be asked what it was built with.
   void putConfig(detail::Out& o) const;
   // The device's state now, for the D report and the status line alike.
   DeviceStatus snapshot(uint64_t nowUs) const;
   void printReport();
-  void printStatus(uint64_t nowUs);
+  void printProtocol();
 
   Console& console_;
   const Job* jobs_;
@@ -99,6 +111,7 @@ class Diagnostics {
   // Status lines still to print: 0 = off. Both L and a typed count arm it,
   // never beyond kStatusMaxCount.
   uint32_t statusRemaining_ = 0;
+  uint32_t bleStatusRemaining_ = 0;  // the same for the BLE Console
   uint64_t nextStatusDueUs_ = 0;
 };
 

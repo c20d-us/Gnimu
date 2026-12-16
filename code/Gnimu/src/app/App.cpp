@@ -45,7 +45,8 @@ App::App()
       machine_(kRunConfig),
       diagnostics_(console_, scheduler_.jobs(), scheduler_.allStats(), kJobs, loops_, feed_, gnss_, imu_,
                    ble_, board::kHasBattery ? &battery_.status() : nullptr, machine_, deviceId_,
-                   reset_) {
+                   reset_),
+      bleConsole_(ble_, console_, diagnostics_, bondWindow_) {
   // Here, not in the class: GCC only evaluates it once App is complete.
   static_assert(jobSpecsValid(kJobSpecs), "job specs out of id order, unnamed, or with a zero period");
 }
@@ -67,7 +68,7 @@ void App::begin() {
   console_.begin();
   Watchdog::feed();
   decimalDeviceId(hardwareId(), deviceId_);
-  diagnostics_.printVersion();
+  diagnostics_.printVersion(true);
   console_.log("Gnimu starting");
   char reset[64];
   formatReset(reset, sizeof(reset), reset_);
@@ -125,6 +126,8 @@ void App::begin() {
   console_.log("L = 1s status on/off (up to %lu lines), N = N status reports (0-%lu).",
                static_cast<unsigned long>(config::kStatusMaxCount),
                static_cast<unsigned long>(config::kStatusMaxCount));
+  console_.log("E = event log (E n = its last n lines), P = protocol setup for an app.");
+  if (kBonding) console_.log("S = BLE bond status, B = open the bonding window, U = forget every bond.");
 }
 
 const BatteryStatus* App::batteryStatus() const {
@@ -211,17 +214,12 @@ bool App::startBle() {
     snprintf(hardware, sizeof(hardware), "%s, %s", buildInfo().target, board::kHardwareName);
     profile.hardwareRevision = hardware;
   }
-  static char configReport[kBleTextMaxBytes];
   static char schema[kBleTextMaxBytes];
   static char deviceInfo[kBleTextMaxBytes];
   for (uint8_t i = 0; i < profile.charCount; i++) {
     BleCharacteristic& c = profile.chars[i];
     size_t len = 0;
     switch (c.text) {
-      case BleText::ConfigReport:
-        len = diagnostics_.formatVersion(configReport, sizeof(configReport));
-        c.value = configReport;
-        break;
       case BleText::Schema:
         len = GnimuFrameProtocol::formatSchema(schema, sizeof(schema), board::kHasBattery);
         c.value = schema;
@@ -241,7 +239,14 @@ bool App::startBle() {
   }
   char name[32];
   snprintf(name, sizeof(name), "%s %s", profile.model, deviceId_);
-  return ble_.begin(profile, name, deviceId_, console_);
+  const bool advertising = ble_.begin(profile, name, deviceId_, console_);
+  // Every power-up opens the window once BLE is there to use it: a device
+  // only powers up in its owner's hands, or at a bonded phone's R.
+  if (kBonding && advertising && !bondWindowOpenedAtBoot_) {
+    bondWindowOpenedAtBoot_ = true;
+    openBondWindow();
+  }
+  return advertising;
 }
 
 void App::setJobs(const JobSet& j) {
@@ -323,16 +328,14 @@ void App::imuJob() {
 
 void App::bleJob() {
   ble_.update();
-  // Inbound command bytes arrive here, already off the BLE stack's task, and
-  // go to the protocol. The D report counts what arrived.
+  if (kBonding) updateBonding();
+  const ConsoleCommand due = bleConsole_.update(nowMs());
+  if (due.kind != CommandKind::None) change(due.kind, true);
+  // Bytes written to the protocol's RX arrive here, already off the BLE
+  // stack's task, and go to the protocol. The D report counts what arrived.
   uint8_t buf[32];
   size_t n;
-  while ((n = ble_.read(Protocol::kRxChar, buf, sizeof(buf))) > 0) {
-    protocol_.onRx(buf, n);
-    DeviceCommand c;
-    for (size_t i = 0; i < n; i++)
-      if (commandParser_.feed(buf[i], c)) onCommand(c);
-  }
+  while ((n = ble_.read(Protocol::kRxChar, buf, sizeof(buf))) > 0) protocol_.onRx(buf, n);
 }
 
 void App::ledJob() {
@@ -347,77 +350,171 @@ void App::ledJob() {
 void App::consoleJob() {
   const ConsoleCommand cmd = console_.poll();
   // A second press only counts as the very next command.
-  if (cmd.kind != CommandKind::None && cmd.kind != CommandKind::GnssReset) confirm_.cancel();
+  if ((cmd.kind != CommandKind::None || cmd.hasCount) && !needsConfirm(cmd.kind)) confirm_.cancel();
   // Every command is routed here, to whoever owns it. App owns the counters
   // Clear resets; Diagnostics sees every command too and resets only its own
   // state, after App's.
   switch (cmd.kind) {
     case CommandKind::Clear:
-      clearStats();
-      break;
     case CommandKind::Retrim:
-      onCommand(DeviceCommand::Retrim);
-      break;
     case CommandKind::Restart:
-      onCommand(DeviceCommand::Restart);
-      break;
     case CommandKind::SystemOff:
-      onCommand(DeviceCommand::SystemOff);
+    case CommandKind::BondStatus:
+    case CommandKind::BondWindow:
+      change(cmd.kind, false);
       break;
     case CommandKind::GnssReset:
-      onGnssReset();
+    case CommandKind::ForgetBonds:
+      if (!refusal(cmd.kind) && confirmedOnUsb(cmd.kind)) change(cmd.kind, false);
       break;
     case CommandKind::None:
     case CommandKind::Report:
     case CommandKind::Version:
+    case CommandKind::Protocol:
+    case CommandKind::Events:
     case CommandKind::ToggleStatus:
       break;
   }
   diagnostics_.handle(cmd);
-  diagnostics_.tick(PlatformClock::nowUs());
+  const ConsoleCommand control = bleConsole_.poll(nowMs());
+  if (control.kind != CommandKind::None) {
+    bleConsole_.controlResult(change(control.kind, true));
+    diagnostics_.handle(control);  // C re-baselines the status line's rates
+  }
+  char line[kStatusLineMaxBytes];
+  bleConsole_.statusLine(line, diagnostics_.tick(PlatformClock::nowUs(), line, sizeof(line)));
 }
 
-void App::onCommand(DeviceCommand c) {
-  switch (c) {
-    case DeviceCommand::Retrim:
-      if (!imu_.up()) {
-        console_.log("IMU: not running - re-trim ignored");
-      } else if (imu_.retrim()) {
-        console_.log("IMU: trim cleared - re-qualifying at the next stop");
-      } else if (imu_.relocking()) {
-        console_.log("IMU: re-trim already in progress");
-      } else {
-        console_.log("IMU: no trim locked yet - nothing to redo");
+const char* App::refusal(CommandKind k) {
+  switch (k) {
+    case CommandKind::GnssReset:
+      if (machine_.state() != RunState::Running) {
+        console_.log("GNSS: not running - reset ignored");
+        return "not running";
       }
       break;
-    case DeviceCommand::Restart:
-      apply(machine_.restartRequested());
+    case CommandKind::BondStatus:
+    case CommandKind::BondWindow:
+    case CommandKind::ForgetBonds:
+      if (!kBonding) {
+        console_.log("BLE: the %s protocol has no bonding", Protocol::name());
+        return "not available";
+      }
+      if (machine_.state() != RunState::Running) {
+        console_.log("BLE: not running - bonds can't be read or changed");
+        return "not running";
+      }
       break;
-    case DeviceCommand::SystemOff: {
+    default:
+      break;
+  }
+  return nullptr;
+}
+
+bool App::confirmedOnUsb(CommandKind k) {
+  if (confirm_.press(static_cast<uint8_t>(k), nowMs())) return true;
+  const unsigned long s = static_cast<unsigned long>(config::kConfirmWindowMs / 1000);
+  if (k == CommandKind::GnssReset) {
+    console_.log("GNSS: send G again within %lu s to erase the receiver's saved settings and "
+                 "satellite data, then restart",
+                 s);
+  } else {
+    console_.log("BLE: send U again within %lu s to forget every bond; each phone then has to pair again", s);
+  }
+  return false;
+}
+
+const char* App::change(CommandKind k, bool fromControl) {
+  if (const char* why = refusal(k)) return why;
+  switch (k) {
+    case CommandKind::Clear:
+      clearStats();
+      return nullptr;
+    case CommandKind::Retrim:
+      if (!imu_.up()) {
+        console_.log("IMU: not running - re-trim ignored");
+        return "imu not running";
+      }
+      if (imu_.retrim()) {
+        console_.log("IMU: trim cleared - re-qualifying at the next stop");
+        return nullptr;
+      }
+      if (imu_.relocking()) {
+        console_.log("IMU: re-trim already in progress");
+        return "re-trim already in progress";
+      }
+      console_.log("IMU: no trim locked yet - nothing to redo");
+      return "no trim locked yet";
+    case CommandKind::Restart:
+      apply(machine_.restartRequested());
+      return nullptr;
+    case CommandKind::SystemOff: {
       const Transition t = machine_.systemOffRequested();
       if (t.kind == Transition::Kind::Stay) {
         console_.log("Power: System OFF is not available on this board");
-      } else {
-        apply(t);
+        return "not available";
       }
-      break;
+      apply(t);
+      return nullptr;
     }
+    case CommandKind::GnssReset:
+      gnss_.factoryReset();
+      apply(machine_.restartRequested());
+      return nullptr;
+    case CommandKind::BondStatus: {
+      char line[80];
+      bondWindow_.formatStatus(line, sizeof(line), ble_.bondCount(), nowMs());
+      console_.log("BLE: %s", line);
+      return nullptr;
+    }
+    case CommandKind::BondWindow:
+      return openBondWindow() ? nullptr : "no room for another bond";
+    case CommandKind::ForgetBonds:
+      if (!fromControl) {
+        ble_.clearBonds();
+        console_.log("BLE: every bond forgotten");
+        return nullptr;
+      }
+      // Over Control the phone sending it keeps its bond (Gnimu protocol,
+      // Control); one whose own bond can't be found forgets nothing.
+      if (!ble_.forgetOtherBonds()) {
+        console_.log("BLE: this phone's bond not found - no bonds forgotten");
+        return "this phone's bond not found";
+      }
+      console_.log("BLE: every bond but this phone's forgotten");
+      return nullptr;
+    case CommandKind::None:
+    case CommandKind::Report:
+    case CommandKind::Version:
+    case CommandKind::ToggleStatus:
+    case CommandKind::Events:
+    case CommandKind::Protocol:
+      break;
   }
+  return "not available";
 }
 
-void App::onGnssReset() {
-  if (machine_.state() != RunState::Running) {
-    console_.log("GNSS: not running - reset ignored");
-    return;
+bool App::openBondWindow() {
+  const uint8_t bonds = ble_.bondCount();
+  const bool opened = bondWindow_.open(bonds, nowMs());
+  if (opened) {
+    console_.log("BLE: bonding window open for %lu s", static_cast<unsigned long>(bondWindow_.lengthS()));
+  } else {
+    console_.log("BLE: bonding window not opened - %u of %u bonds kept, U forgets them all",
+                 static_cast<unsigned>(bonds), static_cast<unsigned>(bondWindow_.maxBonds()));
   }
-  if (!confirm_.press(static_cast<uint8_t>(CommandKind::GnssReset), nowMs())) {
-    console_.log("GNSS: send G again within %lu s to erase the receiver's saved settings and "
-                 "satellite data, then restart",
-                 static_cast<unsigned long>(config::kConfirmWindowMs / 1000));
-    return;
+  ble_.setPairingAllowed(bondWindow_.isOpen());
+  return opened;
+}
+
+void App::updateBonding() {
+  if (ble_.takeBondAdded()) {
+    bondWindow_.close();
+    console_.log("BLE: new bond kept - bonding window closed");
   }
-  gnss_.factoryReset();
-  apply(machine_.restartRequested());
+  if (ble_.takePairingRefused()) console_.log("BLE: pairing refused - the bonding window is closed");
+  if (bondWindow_.expire(nowMs())) console_.log("BLE: bonding window closed");
+  ble_.setPairingAllowed(bondWindow_.isOpen());
 }
 
 void App::clearStats() {

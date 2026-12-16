@@ -15,27 +15,60 @@ enum class EntryKind : uint8_t { None, Command, Count, TooLarge, Unrecognised };
 
 // The console's commands, named once here where the letters are recognised:
 // D Report, C Clear, V Version, L ToggleStatus, T Retrim, R Restart, O
-// SystemOff, G GnssReset. Everything downstream switches on these, so a new command can't
+// SystemOff, G GnssReset, S BondStatus, B BondWindow, U ForgetBonds, E Events,
+// P Protocol. Everything downstream switches on these, so a new command can't
 // go unrouted without a warning.
 enum class CommandKind : uint8_t {
-  None, Report, Clear, Version, ToggleStatus, Retrim, Restart, SystemOff, GnssReset
+  None, Report, Clear, Version, ToggleStatus, Retrim, Restart, SystemOff, GnssReset,
+  BondStatus, BondWindow, ForgetBonds, Events, Protocol
 };
+
+// Where a command may come from over BLE (Gnimu protocol, Console and
+// Control): Report commands from any client on the Console, Control commands
+// only from a bonded client on Control, and UsbOnly ones from neither. L only
+// changes what the USB console prints; O needs a board with System OFF.
+enum class BleRoute : uint8_t { Report, Control, UsbOnly };
+
+constexpr BleRoute bleRoute(CommandKind k, bool hasSystemOff) {
+  return (k == CommandKind::Report || k == CommandKind::Version || k == CommandKind::Protocol ||
+          k == CommandKind::Events || k == CommandKind::BondStatus)
+             ? BleRoute::Report
+         : (k == CommandKind::Clear || k == CommandKind::Retrim || k == CommandKind::Restart ||
+            k == CommandKind::GnssReset || k == CommandKind::BondWindow || k == CommandKind::ForgetBonds ||
+            (k == CommandKind::SystemOff && hasSystemOff))
+             ? BleRoute::Control
+             : BleRoute::UsbOnly;
+}
+
+// A command that erases something takes two writes (Gnimu protocol,
+// Confirming): U the bonds, G the receiver's saved state.
+constexpr bool needsConfirm(CommandKind k) {
+  return k == CommandKind::ForgetBonds || k == CommandKind::GnssReset;
+}
+
+// A command that ends the connection, so its reply goes out before it acts.
+constexpr bool endsConnection(CommandKind k) {
+  return k == CommandKind::Restart || k == CommandKind::SystemOff || k == CommandKind::GnssReset;
+}
 
 struct EntryResult {
   EntryKind kind = EntryKind::None;
   CommandKind cmd = CommandKind::None;  // Command only
   uint32_t count = 0;                   // Count only
+  bool hasArg = false;                  // Command only: "E 20"
+  uint32_t arg = 0;
 };
 
 // Collects console input into entries ended by Enter (CR or LF). An entry is
-// either exactly one command letter (D, C, V, L, T, R, O, G) or a number 0..MaxCount;
-// anything else is rejected whole, so "Love" or "1g6" do nothing.
+// exactly one command letter, E and a count ("E 20"), or a number
+// 0..MaxCount; anything else is rejected whole, so "Love" or "1g6" do nothing.
 template <uint32_t MaxCount>
 class ConsoleEntry {
  public:
-  // The longest valid entry: MaxCount's digits (a command letter is one).
-  static constexpr size_t kCapacity = decimalDigits(MaxCount);
-  static_assert(kCapacity <= 9, "a 10-digit count could overflow uint32_t while parsing");
+  // The longest valid entry: "E ", then MaxCount's digits.
+  static constexpr size_t kMaxDigits = decimalDigits(MaxCount);
+  static constexpr size_t kCapacity = kMaxDigits + 2;
+  static_assert(kMaxDigits <= 9, "a 10-digit count could overflow uint32_t while parsing");
 
   // One byte in; a non-None result when it ends an entry. An empty entry (the
   // LF of a CR+LF pair) is None.
@@ -77,7 +110,7 @@ class ConsoleEntry {
       // Too many digits can only mean too large; otherwise parse and compare.
       uint32_t v = 0;
       for (size_t i = 0; i < len_; i++) v = v * 10 + static_cast<uint32_t>(buf_[i] - '0');
-      if (overflow_ || v > MaxCount) {
+      if (overflow_ || len_ > kMaxDigits || v > MaxCount) {
         r.kind = EntryKind::TooLarge;
       } else {
         r.kind = EntryKind::Count;
@@ -85,9 +118,33 @@ class ConsoleEntry {
       }
       return r;
     }
+    if (len_ >= 3 && buf_[0] == 'E' && buf_[1] == ' ') return lastEvents();
     const CommandKind k = len_ == 1 && !overflow_ ? commandFor(buf_[0]) : CommandKind::None;
     r.kind = k == CommandKind::None ? EntryKind::Unrecognised : EntryKind::Command;
     r.cmd = k;
+    return r;
+  }
+
+  // E with a count: the last n events, 1..MaxCount.
+  EntryResult lastEvents() const {
+    EntryResult r;
+    uint32_t v = 0;
+    for (size_t i = 2; i < len_; i++) {
+      if (buf_[i] < '0' || buf_[i] > '9') {
+        r.kind = EntryKind::Unrecognised;
+        return r;
+      }
+      v = v * 10 + static_cast<uint32_t>(buf_[i] - '0');
+    }
+    // More digits than fit can only mean too large, as for a plain count.
+    if (overflow_ || v == 0 || v > MaxCount) {
+      r.kind = EntryKind::TooLarge;
+      return r;
+    }
+    r.kind = EntryKind::Command;
+    r.cmd = CommandKind::Events;
+    r.hasArg = true;
+    r.arg = v;
     return r;
   }
 
@@ -109,6 +166,16 @@ class ConsoleEntry {
         return CommandKind::SystemOff;
       case 'G':
         return CommandKind::GnssReset;
+      case 'S':
+        return CommandKind::BondStatus;
+      case 'B':
+        return CommandKind::BondWindow;
+      case 'U':
+        return CommandKind::ForgetBonds;
+      case 'E':
+        return CommandKind::Events;
+      case 'P':
+        return CommandKind::Protocol;
       default:
         return CommandKind::None;
     }

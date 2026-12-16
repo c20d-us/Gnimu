@@ -15,12 +15,23 @@ namespace gnimu {
 // characteristic is addressed by its position in the list.
 
 // Characteristic properties, combined as a bitmask. Write accepts both write
-// and write-without-response.
-enum : uint8_t { kBleNotify = 1, kBleRead = 2, kBleWrite = 4 };
+// and write-without-response. Encrypted makes writing and subscribing need an
+// encrypted link, which on Gnimu only a bonded client can have; a transport
+// turns pairing on only for a profile with such a characteristic. Commands
+// marks a text characteristic where each write is one command: the transport
+// ends each write with '\n' in its queue, so the loop can tell them apart.
+enum : uint8_t { kBleNotify = 1, kBleRead = 2, kBleWrite = 4, kBleEncrypted = 8, kBleCommands = 16 };
+
+// What became of one notification of a text reply.
+enum class BleSend : uint8_t {
+  Sent,
+  Busy,         // the stack's queue is full: send the same bytes again later
+  NotListening  // no client, or its notifications are off: drop the reply
+};
 
 // The text a read-only characteristic holds. App fills each one from its role
 // when BLE starts, so it never needs to know which protocol declared it.
-enum class BleText : uint8_t { None, ConfigReport, Schema, DeviceInfo };
+enum class BleText : uint8_t { None, Schema, DeviceInfo };
 
 struct BleCharacteristic {
   const char* serviceUuid;
@@ -32,7 +43,7 @@ struct BleCharacteristic {
 
 constexpr size_t kBleMaxCharacteristics = 6;
 // Each writable characteristic gets its own inbound queue.
-constexpr size_t kBleMaxWritable = 2;
+constexpr size_t kBleMaxWritable = 3;
 // The most a BLE attribute can hold; a text value is cut off here, never beyond.
 constexpr size_t kBleTextMaxBytes = 512;
 // A protocol's characteristic index when it has no such characteristic.
@@ -100,6 +111,10 @@ constexpr bool bleNotifies(const BleProfile& p, uint8_t i) {
 }
 
 // kBleNoChar counts: a protocol needn't accept writes.
+constexpr bool bleHasEncrypted(const BleProfile& p, uint8_t i = 0) {
+  return i < p.charCount && ((p.chars[i].props & kBleEncrypted) != 0 || bleHasEncrypted(p, i + 1));
+}
+
 constexpr bool bleWritableOrNone(const BleProfile& p, uint8_t i) {
   return i == kBleNoChar || (i < p.charCount && (p.chars[i].props & kBleWrite) != 0);
 }

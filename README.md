@@ -14,8 +14,8 @@
 
 Gnimu turns an MCU (microcontroller), a GNSS (Global Navigation Satellite System) module and an IMU (Inertial Measurement Unit) into a motorsports telemetry source that streams live position, speed, and motion data at up to 25Hz over BLE (Bluetooth Low Energy). Each build streams one of two protocols:
 
-- **RaceBox** (the default): the publicly documented RaceBox BLE data protocol, for interoperability. Telemetry apps and tools that read that protocol should be able to use it, with a minor caveat regarding the advertised name as outlined below. Only the streaming data protocol is implemented, not the RaceBox command/configuration functions. The firmware ignores BLE packets written back to it except for three Gnimu-specific command structures (re-trim, device restart and system OFF) described in [device commands](docs/device-commands.md). Only a Gnimu-specific client such as [Gnimu Monitor](https://github.com/c20d-us/Gnimu-Monitor) will send these commands.
-- **The [Gnimu protocol](docs/gnimu-protocol.md)**: an open telemetry format designed for the Gnimu family of devices, with one fixed-layout frame that apps can map field by field. It takes no commands over BLE yet.
+- **RaceBox** (the default): the publicly documented RaceBox BLE data protocol, for interoperability. Telemetry apps and tools that read that protocol should be able to use it, with a minor caveat regarding the advertised name as outlined below. Only the streaming data protocol is implemented, not the RaceBox command/configuration functions, and anything written to it is ignored. Alongside it, the device carries the Gnimu protocol's [Device info, Console and Control](docs/gnimu-protocol.md#characteristics), in a separate service that RaceBox apps never touch, for a Gnimu-aware client such as [Gnimu Monitor](https://github.com/c20d-us/Gnimu-Monitor).
+- **The [Gnimu protocol](docs/gnimu-protocol.md)**: an open telemetry format designed for the Gnimu family of devices, with one fixed-layout frame that apps can map field by field. Any app can also read the device's reports over BLE, and a paired phone can restart it, switch it off, re-trim the IMU and manage its pairings.
 
 It's a low-cost, hackable platform for experimenting with microprocessors, GNSS & IMU data capture, BLE telemetry protocols and sensor fusion, built from inexpensive off-the-shelf parts.
 
@@ -57,8 +57,7 @@ Start with the build guide for whichever hardware you're building (links at the 
 | [Building and flashing](docs/building.md) | Arduino IDE and `arduino-cli` setup, library versions, the build script, and the host tests |
 | [Configuration](docs/configuration.md) | The settings in `Config.h`: GNSS rate and constellations, BLE power, IMU smoothing, battery thresholds, and the hardware and protocol build profiles |
 | [Console and diagnostics](docs/console.md) | The boot log, the serial commands, the diagnostics report, and the 1Hz status line |
-| [The Gnimu protocol](docs/gnimu-protocol.md) | What a Gnimu-protocol build sends: the frame's fields and when they're valid, the Schema and Device info, and how to build it |
-| [Device commands](docs/device-commands.md) | Re-trim, restart and System OFF, from the serial console or (RaceBox builds) over BLE, and reading the configuration over BLE |
+| [The Gnimu protocol](docs/gnimu-protocol.md) | What a Gnimu-protocol build sends: the frame's fields and when they're valid, the Schema and Device info, the BLE Console and Control, pairing, and how to build it |
 | [Architecture](docs/architecture.md) | How the code is organized, the fixed-rate scheduler, and the run and power states |
 | [Migrating from Classic](docs/migrating-from-classic.md) | What changes if you already have a Classic build |
 
@@ -73,8 +72,8 @@ This firmware is a ground-up rewrite of the original Gnimu. The device does the 
 - **Receiver settings that stick.** Each GNSS setting is checked at boot and written only if it differs, then saved to the receiver's own flash. A configured receiver boots faster and stays configured.
 - **Nothing to set per device.** The BLE name is derived from the chip's hardware ID, so every unit gets a stable, unique name from the same firmware image.
 - **Faults instead of hangs.** A missing or silent GNSS receiver puts the device into a fault state with a red LED and a working console, and a watchdog restarts the firmware if it ever stalls.
-- **A serial console.** A boot log that reports every step, an on-demand diagnostics report, and an optional 1Hz status line.
-- **Device commands.** Re-trim the IMU, restart, or switch the device off, from the serial console or, on RaceBox builds, over BLE, and read the device's configuration over BLE. See [Device commands](docs/device-commands.md).
+- **A serial console.** A boot log that reports every step, an event log that keeps it for later, an on-demand diagnostics report, and an optional 1Hz status line. The same reports can be read over BLE.
+- **Device commands.** Re-trim the IMU, restart, or switch the device off, from the serial console or from a paired phone over BLE [Control](docs/gnimu-protocol.md#control), on either protocol.
 - **Simpler power states on battery.** Running, waiting for the switch, charge-only, and a low-voltage cutoff that protects the cell.
 - **Tests.** The hardware-independent logic is unit-tested on the host, and CI builds both boards.
 
@@ -105,7 +104,7 @@ A few practical notes:
 - If you're connected to serial, **watch the `Trim:` field** on the status line. `⏳` means it hasn't locked yet; `🔒` means it has, and the number beside it is the mounting tilt it measured.
 - **It'll correct up to about 15° of tilt.** Past that it refuses rather than half-correcting. If `Trim:` shows an angle above 15° and stays at `⏳`, the mount is the problem, not the firmware.
 - **It calibrates against the ground it's parked on**, and can't tell mounting tilt from the slope under the car, so try to not have the calibration step happen when parked on any amount of slope.
-- **You can redo it on demand without a restart.** `T` on the serial console, or the matching [BLE command](docs/device-commands.md), drops the lock and measures again at the next stop.
+- **You can redo it on demand without a restart.** `T` on the serial console, or `T` over BLE [Control](docs/gnimu-protocol.md#control), drops the lock and measures again at the next stop.
 
 Engine vibration doesn't interfere with the calibration process, so it doesn't matter whether you start the car before calibration or calibrate first.
 
@@ -129,7 +128,7 @@ code/Gnimu/              The firmware sketch
     variants/            Build profiles: hardware (pins, IMU mounting) and protocol
 tools/                   GNSS utility sketches: identity report, factory reset, OTP clock
 tests/                   Host-side unit tests (tests/run.sh)
-scripts/                 setup.sh, build.sh and flash.sh: set up, build and upload with arduino-cli
+scripts/                 setup.sh, build.sh, flash.sh and monitor.sh: set up, build, upload and open the console
 docs/                    Build guides and reference documentation
 images/                  Build photos for the current guides
 classic/                 The original firmware, deprecated (see below)

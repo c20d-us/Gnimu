@@ -13,9 +13,9 @@
 using namespace gnimu;
 
 using Entry = ConsoleEntry<3600>;
-static_assert(Entry::kCapacity == 4, "3600 has four digits");
-static_assert(ConsoleEntry<300>::kCapacity == 3, "capacity follows the cap");
-static_assert(ConsoleEntry<99999>::kCapacity == 5, "capacity follows the cap");
+static_assert(Entry::kCapacity == 6, "\"E \" and 3600's four digits");
+static_assert(ConsoleEntry<300>::kCapacity == 5, "capacity follows the cap");
+static_assert(ConsoleEntry<99999>::kCapacity == 7, "capacity follows the cap");
 
 // Feeds every byte; returns the last non-None result (None if there was none).
 static EntryResult feedAll(Entry& e, const char* s) {
@@ -40,7 +40,12 @@ static void testCommands() {
                         {"T\n", CommandKind::Retrim},
                         {"R\r", CommandKind::Restart},
                         {"O\r\n", CommandKind::SystemOff},
-                        {"G\n", CommandKind::GnssReset}};
+                        {"G\n", CommandKind::GnssReset},
+                        {"S\n", CommandKind::BondStatus},
+                        {"B\r", CommandKind::BondWindow},
+                        {"U\n", CommandKind::ForgetBonds},
+                        {"E\n", CommandKind::Events},
+                        {"P\n", CommandKind::Protocol}};
   for (const Case& c : cases) {
     const EntryResult r = feedAll(e, c.text);
     assert(r.kind == EntryKind::Command && r.cmd == c.kind);
@@ -64,6 +69,20 @@ static void testTooLarge() {
   assert(feedAll(e, "123456789012\n").kind == EntryKind::TooLarge);
 }
 
+static void testLastEvents() {
+  Entry e;
+  EntryResult r = feedAll(e, "E 20\n");
+  assert(r.kind == EntryKind::Command && r.cmd == CommandKind::Events && r.hasArg && r.arg == 20);
+  r = feedAll(e, "E\n");
+  assert(r.cmd == CommandKind::Events && !r.hasArg);
+  assert(feedAll(e, "E 0\n").kind == EntryKind::TooLarge);
+  assert(feedAll(e, "E 3601\n").kind == EntryKind::TooLarge);
+  assert(feedAll(e, "E 12345\n").kind == EntryKind::TooLarge);
+  assert(feedAll(e, "E 2x\n").kind == EntryKind::Unrecognised);
+  assert(feedAll(e, "E \n").kind == EntryKind::Unrecognised);
+  assert(feedAll(e, "D 20\n").kind == EntryKind::Unrecognised);
+}
+
 static void testUnrecognisedIsRejectedWhole() {
   Entry e;
   for (const char* s : {"Love\n", "DVL\n", "1g6\n", "1g6t\n", "d\n", " D\n"}) {
@@ -75,8 +94,8 @@ static void testUnrecognisedIsRejectedWhole() {
 
 static void testLongEntryEchoesWhatFit() {
   Entry e;
-  assert(feedAll(e, "Lovely\n").kind == EntryKind::Unrecognised);
-  assert(strcmp(e.text(), "Love") == 0 && e.truncated());
+  assert(feedAll(e, "Lovely day\n").kind == EntryKind::Unrecognised);
+  assert(strcmp(e.text(), "Lovely") == 0 && e.truncated());
 }
 
 static void testNonPrintableShownAsQuestionMark() {
@@ -103,10 +122,39 @@ static void testResetAbandonsEntry() {
   assert(r.kind == EntryKind::Count && r.count == 3);
 }
 
+// Every command has one place over BLE, the same for both characteristics.
+static void testBleRoutes() {
+  const CommandKind report[] = {CommandKind::Report, CommandKind::Version, CommandKind::Protocol,
+                                CommandKind::Events, CommandKind::BondStatus};
+  const CommandKind control[] = {CommandKind::Clear, CommandKind::Retrim, CommandKind::Restart,
+                                 CommandKind::GnssReset, CommandKind::BondWindow, CommandKind::ForgetBonds};
+  for (CommandKind k : report) {
+    assert(bleRoute(k, true) == BleRoute::Report && bleRoute(k, false) == BleRoute::Report);
+  }
+  for (CommandKind k : control) {
+    assert(bleRoute(k, true) == BleRoute::Control && bleRoute(k, false) == BleRoute::Control);
+  }
+  assert(bleRoute(CommandKind::SystemOff, true) == BleRoute::Control);
+  assert(bleRoute(CommandKind::SystemOff, false) == BleRoute::UsbOnly);
+  assert(bleRoute(CommandKind::ToggleStatus, true) == BleRoute::UsbOnly);
+  assert(bleRoute(CommandKind::None, true) == BleRoute::UsbOnly);
+  // Only U and G erase; only R, O and G end the connection.
+  for (uint8_t i = 0; i <= static_cast<uint8_t>(CommandKind::Protocol); i++) {
+    const CommandKind k = static_cast<CommandKind>(i);
+    assert(needsConfirm(k) == (k == CommandKind::ForgetBonds || k == CommandKind::GnssReset));
+    assert(endsConnection(k) ==
+           (k == CommandKind::Restart || k == CommandKind::SystemOff || k == CommandKind::GnssReset));
+    // Whatever erases or ends the connection changes the device.
+    if (needsConfirm(k) || endsConnection(k)) assert(bleRoute(k, true) == BleRoute::Control);
+  }
+}
+
 int main() {
+  testBleRoutes();
   testCommands();
   testCounts();
   testTooLarge();
+  testLastEvents();
   testUnrecognisedIsRejectedWhole();
   testLongEntryEchoesWhatFit();
   testNonPrintableShownAsQuestionMark();

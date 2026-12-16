@@ -77,6 +77,13 @@ constexpr size_t kConsoleTxBufferBytes = 4096;
 constexpr uint32_t kBlePeriodUs = 10000;
 constexpr uint32_t kBleBudgetUs = 2000;
 
+// The bonding window (Gnimu protocol, Bonding): how long a new phone has to
+// pair after power-up or B, and the most bonds kept. The spec asks for at
+// least three; past that a full device refuses new phones until U clears it.
+constexpr uint32_t kBondWindowMs = 120000;
+constexpr uint8_t kBleMaxBonds = 3;
+static_assert(kBleMaxBonds >= 3, "the Gnimu protocol asks for at least three bonds");
+
 // Status LED. core/StatusLed.h decides the patterns; these set their timing.
 constexpr uint32_t kLedPeriodUs =
     25000; // fine enough to render the 5 Hz fault blink cleanly
@@ -118,6 +125,23 @@ constexpr uint64_t kStatusPeriodUs = 1000000;
 // itself. The console's entry buffer and per-pass read limit follow from its
 // digit count, so changing this resizes both.
 constexpr uint32_t kStatusMaxCount = 3600;
+
+// The console's event log (the E command, over USB or BLE): the first
+// kBootLogBytes of lines after each boot, kept whole, then a rolling
+// kEventLogBytes of the most recent. A boot log, stamped, is about 3.5 KB.
+constexpr size_t kBootLogBytes = 4096;
+constexpr size_t kEventLogBytes = 8192;
+// A BLE Console reply on its way to a client: room for the largest, the event
+// log, with its headers.
+constexpr size_t kBleReplyBytes = kBootLogBytes + kEventLogBytes + 512;
+// BLE Console commands come no closer together than this; one sooner is
+// answered "busy" (Gnimu protocol, Console).
+constexpr uint32_t kBleCommandGapMs = 500;
+// BLE Control (Gnimu protocol, Control): a reply is one short line; a
+// command that ends the connection acts kControlActDelayMs after its reply
+// has gone out, so the client has it first.
+constexpr size_t kControlReplyBytes = 96;
+constexpr uint32_t kControlActDelayMs = 250;
 
 // How long a command that erases something waits for its second press.
 constexpr uint32_t kConfirmWindowMs = 10000;

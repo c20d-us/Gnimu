@@ -58,19 +58,23 @@ static void testDefaultIdentityIsNotRaceBox() {
 }
 
 static void testProfileLayout() {
-  // NUS TX and RX, then the config text in the Gnimu service: the same GATT
-  // layout RaceBox clients have always seen.
+  // NUS TX and RX, then the Gnimu service's Device info, Console and Control,
+  // the same characteristics as a Gnimu-protocol build's.
   const BleProfile& p = RaceBoxProtocol::profile();
-  assert(p.charCount == 3);
+  assert(p.charCount == 5);
   assert(strcmp(p.advertisedServiceUuid, kNusServiceUuid) == 0);
   assert(strcmp(p.chars[RaceBoxProtocol::kTx].uuid, "6E400003-B5A3-F393-E0A9-E50E24DCCA9E") == 0);
   assert(p.chars[RaceBoxProtocol::kTx].props == kBleNotify);
   assert(strcmp(p.chars[RaceBoxProtocol::kRx].uuid, "6E400002-B5A3-F393-E0A9-E50E24DCCA9E") == 0);
   assert(p.chars[RaceBoxProtocol::kRx].props == kBleWrite);
-  const BleCharacteristic& config = p.chars[RaceBoxProtocol::kConfig];
-  assert(strcmp(config.serviceUuid, kGnimuServiceUuid) == 0);
-  assert(strcmp(config.uuid, "689E54CD-60B0-473A-B049-A5E02A2716E0") == 0);
-  assert(config.props == kBleRead && config.text == BleText::ConfigReport);
+  const BleCharacteristic* shared[] = {&kGnimuDeviceInfoChar, &kGnimuConsoleChar, &kGnimuControlChar};
+  for (uint8_t i = 0; i < 3; i++) {
+    const BleCharacteristic& c = p.chars[RaceBoxProtocol::kDeviceInfo + i];
+    assert(strcmp(c.serviceUuid, kGnimuFamilyServiceUuid) == 0);
+    assert(strcmp(c.uuid, shared[i]->uuid) == 0 && c.props == shared[i]->props && c.text == shared[i]->text);
+  }
+  // Only Control needs pairing, and RaceBox apps never touch it.
+  assert(bleHasEncrypted(p));
 }
 
 int main() {

@@ -38,14 +38,44 @@ class BleEsp32 {
   // sent) when there's no connection, the peer's MTU can't carry the whole
   // frame, or the stack didn't take it (notifications not enabled, for one).
   bool send(uint8_t index, const uint8_t* data, size_t len);
-  // Bytes the peer wrote to characteristic `index`, in arrival order. Always 0
-  // for a characteristic that isn't writable, or kBleNoChar.
+  // Bytes the peer wrote to characteristic `index`, in arrival order, each
+  // write ended by '\n' on a Commands characteristic. Always 0 for a
+  // characteristic that isn't writable, or kBleNoChar.
   size_t read(uint8_t index, uint8_t* out, size_t max);
+  // Notifies one piece of a text reply on characteristic `index`, at most
+  // MTU - 3 bytes (the caller splits replies to fit). Not counted in stats(),
+  // which are the telemetry's.
+  BleSend sendText(uint8_t index, const char* data, size_t len);
+  // The peer's ATT MTU; 23, the default, until the client raises it.
+  uint16_t mtu() const;
+
   // No Battery Service on the ESP32: it has no battery.
   void setBatteryPercent(uint8_t) {}
   BleStats stats() const;
   // Console C: every counter in stats() starts again from zero.
   void clearStats();
+
+  // Bonding, only for a profile with an encrypted characteristic. App owns the
+  // window; this keeps the stack's side of it.
+  // Whether a client may pair and bond now. Otherwise its pairing request is
+  // refused.
+  void setPairingAllowed(bool allowed);
+  // True once after a client paired and its bond was kept.
+  bool takeBondAdded();
+  // True once after a pairing request was refused.
+  bool takePairingRefused();
+  // The bonds the stack keeps.
+  uint8_t bondCount() const;
+  // Whether the connected client is one the stack keeps a bond for: by its
+  // address, or by its link being encrypted, which needs a bond here.
+  bool clientBonded() const;
+
+  // Forgets every bond and drops the connection, which no longer has one.
+  // The stack removes them in its own task, so bondCount() can lag a moment.
+  void clearBonds();
+  // Forgets every bond but the connected client's, which keeps its link. False,
+  // forgetting nothing, when that client's own bond can't be found.
+  bool forgetOtherBonds();
 
  private:
   BleLink link_;  // MTU refusal, send counters, connection-edge logging

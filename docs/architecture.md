@@ -39,9 +39,9 @@ The firmware's work is a table of **jobs**, each with a period and a time budget
 | `imu` | 10 ms | Reads the IMU, applies the self-calibration and the smoothing. |
 | `battery` | 10 ms | Samples the battery voltage and the charger. Battery boards only. |
 | `power` | 50 ms | Reads the power switch and USB, and applies any change of state. Battery boards only. |
-| `ble` | 10 ms | BLE housekeeping, and collecting anything the app wrote to the device. |
+| `ble` | 10 ms | BLE housekeeping, collecting anything the app wrote to the device, the bonding window, and one notification of a BLE Console or Control reply. |
 | `led` | 25 ms | Updates the status LED. |
-| `console` | 10 ms | Reads console commands and prints the status line. |
+| `console` | 10 ms | Reads console commands, USB and BLE, and prints the status line. |
 
 The scheduler is cooperative and fixed-rate:
 
@@ -86,11 +86,20 @@ There are two:
 
 Both send one packet per position update, from the same call in the `gnss` job.
 
-A protocol describes its BLE layout as a **profile** ([`core/BleProfile.h`](../code/Gnimu/src/core/BleProfile.h)): the identity strings for the Device Information Service, and a list of characteristics, each with its service, its properties (notify, read, write), and for read-only text, a role. The BLE transport builds whatever the list says and knows nothing about either protocol; the protocol sends and reads by a characteristic's position in its list. Profiles are checked when the firmware compiles: a malformed list, or a protocol that sends on a characteristic that can't notify, fails the build.
+A protocol describes its BLE layout as a **profile** ([`core/BleProfile.h`](../code/Gnimu/src/core/BleProfile.h)): the identity strings for the Device Information Service, and a list of characteristics, each with its service, its properties (notify, read, write; encrypted, for one only a bonded client may write; commands, for a text one where each write is a command), and for read-only text, a role. The BLE transport builds whatever the list says and knows nothing about either protocol; the protocol sends and reads by a characteristic's position in its list. Profiles are checked when the firmware compiles: a malformed list, or a protocol that sends on a characteristic that can't notify, fails the build.
 
-Text roles let `App` fill the text characteristics without knowing which protocol declared them: RaceBox's [configuration text](device-commands.md#reading-the-configuration), and the Gnimu protocol's Schema and Device info. All are built once at boot.
+Text roles let `App` fill the text characteristics without knowing which protocol declared them: the Gnimu protocol's Schema and Device info. All are built once at boot.
 
-Each writable characteristic gets its own inbound queue, filled by the BLE stack's callback. The `ble` job collects the protocol's queue, hands the bytes to the protocol, and also scans them for the [device commands](device-commands.md). The RaceBox protocol itself discards them; the Gnimu protocol has no writable characteristic yet.
+Each writable characteristic gets its own inbound queue, filled by the BLE stack's callback; on a commands characteristic the transport ends each write with `\n`, so the loop can tell one write from the next. On a RaceBox build the `ble` job collects the RX queue and hands the bytes to the protocol, which discards them.
+
+Both protocols carry the Gnimu service's Device info, [Console and Control](gnimu-protocol.md#console): RaceBox's profile lists the same three entries as the Gnimu protocol's, after its own TX and RX. The Console and Control are both handled by [`app/BleConsole`](../code/Gnimu/src/app/BleConsole.h):
+
+- **One routing table.** `bleRoute` in [`core/ConsoleEntry.h`](../code/Gnimu/src/core/ConsoleEntry.h) says for every command whether the Console answers it (reports), Control carries it out (changes), or neither does (USB only), so the two characteristics can't disagree. The same file says which commands need a confirm and which end the connection, and the host tests check all three.
+- **Replies go out behind the frames.** A reply ([`core/ConsoleReply.h`](../code/Gnimu/src/core/ConsoleReply.h)) is sent one notification per `ble` job, Control's first, while frames go out from the `gnss` job as each epoch arrives. On the nRF52840 a reply also leaves one place in the stack's three-deep notification queue for the next frame, since a frame that found the queue full would wait.
+- **The same formatters as USB.** `D`, `V`, `P` and `E` over BLE are the text the USB console prints, formatted by `Diagnostics` straight into the reply.
+- **Acting after the reply.** For `R`, `O` and `G`, `BleConsole` sends `ok` itself and hands the command to `App` 250 ms after it has gone out. `App::change()` carries out every command that changes the device, from USB and Control alike.
+
+**Bonding.** [`core/BondWindow.h`](../code/Gnimu/src/core/BondWindow.h) keeps the bonding window's time and the most bonds kept; `App` opens it once BLE first starts after boot, and on `B`. Each transport refuses pairing outside the window: the ESP32 from Bluedroid's security request, the nRF52840 by dropping the link from Bluefruit's event callback. An encrypted link therefore always has a bond. On the nRF52840, bonds are files in flash, and clearing them waits on the radio for seconds, so it runs on Bluefruit's callback task while the loop carries on.
 
 ---
 
@@ -161,7 +170,7 @@ A battery warning takes priority over the BLE indication.
 
 ## Diagnostics
 
-The console is part of the design rather than an afterthought. The boot log reports every step, and the diagnostics report and status line read the same single snapshot of the device's state, [`core/DeviceStatus.h`](../code/Gnimu/src/core/DeviceStatus.h), so the two can't disagree. What they show is described in [Console and diagnostics](console.md).
+The console is part of the design rather than an afterthought. The boot log reports every step, and the [event log](console.md#the-event-log) ([`core/EventLog.h`](../code/Gnimu/src/core/EventLog.h)) keeps it, and every message since, for `E`. The diagnostics report and status line read the same single snapshot of the device's state, [`core/DeviceStatus.h`](../code/Gnimu/src/core/DeviceStatus.h), so the two can't disagree. What they show is described in [Console and diagnostics](console.md).
 
 All of the report formatting is in `core/` and covered by the host tests, including a check that the longest possible report and status line fit their buffers.
 

@@ -5,8 +5,8 @@
 #pragma once
 
 #include "../core/BatteryMonitor.h"
+#include "../core/BondWindow.h"
 #include "../core/ConfirmWindow.h"
-#include "../core/DeviceCommand.h"
 #include "../core/GnssFeed.h"
 #include "../core/ResetReason.h"
 #include "../core/RunStateMachine.h"
@@ -17,6 +17,7 @@
 #include "../peripherals/gnss/Gnss.h"
 #include "../peripherals/imu/ImuDevice.h"
 #include "SystemConfig.h"
+#include "BleConsole.h"
 #include "Console.h"
 #include "Diagnostics.h"
 #include "protocol/Protocol.h"
@@ -76,10 +77,22 @@ class App {
   // reason is kept across the reset for the next boot's "Reset:" line.
   [[noreturn]] void restart(RestartReason why);
   [[noreturn]] void enterSystemOff(bool requested);
-  // A client's request, from the console or BLE.
-  void onCommand(DeviceCommand c);
-  // Console G: asks twice, then wipes the receiver and restarts.
-  void onGnssReset();
+  // A command that changes the device, from USB or BLE Control, once any
+  // confirm is done: carried out and logged as USB shows it. Returns nullptr
+  // for done, else the reason it wasn't. Over Control, U keeps the sender's
+  // bond. R, O and G don't return when they act.
+  const char* change(CommandKind k, bool fromControl);
+  // Why `k` can't run now, logged; nullptr when it can.
+  const char* refusal(CommandKind k);
+  // USB's second press for G and U, with the prompt for the first.
+  bool confirmedOnUsb(CommandKind k);
+  // Bonding (Gnimu protocol, Bonding), for a protocol with Control.
+  static constexpr bool kBonding = Protocol::kControlChar != kBleNoChar;
+  // Opens the bonding window unless every slot is taken, and says which.
+  // False when there's no room.
+  bool openBondWindow();
+  // Each BLE pass: the stack's bond events and the window's time.
+  void updateBonding();
   // Console C: the counters App owns. Diagnostics re-baselines its own rate
   // trackers when it sees the same command.
   void clearStats();
@@ -93,15 +106,17 @@ class App {
   char deviceId_[11] = {};  // 10 digits; also the BLE name suffix and DIS serial
   GnssFeed feed_;
   Protocol protocol_;
-  CommandFrameParser commandParser_;
   ConfirmWindow confirm_{config::kConfirmWindowMs};
+  BondWindow bondWindow_{config::kBondWindowMs, config::kBleMaxBonds};
+  bool bondWindowOpenedAtBoot_ = false;
   StatusLed statusLed_;
   BatteryMonitor battery_;
   RunStateMachine machine_;
   uint32_t loops_ = 0;
   ResetRecord reset_ = {};  // set first thing in begin()
-  // Last: it references most of the members above.
+  // Near the end: it references most of the members above.
   Diagnostics diagnostics_;
+  BleConsole bleConsole_;
 };
 
 }  // namespace gnimu

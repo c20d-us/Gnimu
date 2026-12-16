@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <initializer_list>
+
 #include "../code/Gnimu/src/app/protocol/GnimuFrame.h"
 
 using namespace gnimu;
@@ -285,7 +287,7 @@ static void testSchema() {
 static void testProfile() {
   // The family UUIDs from the spec, the same on every Gnimu device.
   const BleProfile& p = GnimuFrameProtocol::profile();
-  assert(p.charCount == 3);
+  assert(p.charCount == 5);
   assert(strcmp(p.advertisedServiceUuid, "9074beb4-2f1a-4b5f-9818-fe2d2277ef05") == 0);
   const BleCharacteristic& f = p.chars[GnimuFrameProtocol::kFrame];
   assert(strcmp(f.uuid, "0752d3c3-ceaf-462f-a944-bcc06c57284b") == 0 && f.props == (kBleNotify | kBleRead));
@@ -295,7 +297,54 @@ static void testProfile() {
   assert(strcmp(d.uuid, "6d0adfef-8218-488a-a5f9-1ba05f422c22") == 0 && d.text == BleText::DeviceInfo);
   // The DIS revisions are the build's own, filled in by App.
   assert(p.firmwareRevision == nullptr && p.hardwareRevision == nullptr);
-  assert(GnimuFrameProtocol::kRxChar == kBleNoChar);
+  const BleCharacteristic& c = p.chars[GnimuFrameProtocol::kControl];
+  assert(strcmp(c.uuid, "4a645ea2-aa0c-4854-9c5d-e8c60b38a3b1") == 0);
+  assert(c.props == (kBleWrite | kBleNotify | kBleEncrypted | kBleCommands) && bleHasEncrypted(p));
+  assert(GnimuFrameProtocol::kRxChar == kBleNoChar && GnimuFrameProtocol::kControlChar == GnimuFrameProtocol::kControl);
+  const BleCharacteristic& k = p.chars[GnimuFrameProtocol::kConsole];
+  assert(strcmp(k.uuid, "10c6ca42-2889-4c3e-aa00-25211918ec8f") == 0);
+  assert(k.props == (kBleWrite | kBleNotify | kBleCommands));
+  assert(GnimuFrameProtocol::kConsoleChar == GnimuFrameProtocol::kConsole);
+}
+
+// P lists exactly the fields the Schema says are filled, each with a name and
+// the layout's own offset, type and scale.
+static void testSetup() {
+  for (bool battery : {false, true}) {
+    char buf[2048];
+    const size_t n = GnimuFrameProtocol::formatSetup(buf, sizeof(buf), battery);
+    assert(n > 0 && n + 1 < sizeof(buf) && strlen(buf) == n);
+    assert(strstr(buf, "Service         9074beb4-2f1a-4b5f-9818-fe2d2277ef05\n"));
+    assert(strstr(buf, "Notify          0752d3c3-ceaf-462f-a944-bcc06c57284b\n"));
+    assert(strstr(buf, "Packet length   115\n"));
+    size_t rows = 0;
+    for (size_t i = 0; i < gnimu_frame::v1::kFieldCount; i++) {
+      const Field f = static_cast<Field>(i);
+      const bool filled = GnimuFrameProtocol::filled(f, battery);
+      const char* label = GnimuFrameProtocol::fieldLabel(f);
+      if (filled) {
+        assert(label != nullptr);
+        rows++;
+      }
+      if (!label) continue;
+      // Each row: the name, padded, then type, offset and scale.
+      const char* at = strstr(buf, label);
+      assert((at != nullptr) == filled);
+      if (!filled) continue;
+      const FieldInfo& fi = gnimu_frame::v1::kFields[i];
+      unsigned offset = 0, scale = 0;
+      char type[16];
+      const char* rest = at + strlen(label);
+      assert(sscanf(rest, " %15s %u %u", type, &offset, &scale) == 3);
+      assert(offset == fi.offset && scale == fi.scale);
+    }
+    assert(rows == (battery ? 23u : 20u));
+    // One line per row, plus the four header lines, a blank and the column
+    // names and device time.
+    size_t lines = 0;
+    for (size_t i = 0; i < n; i++) lines += buf[i] == '\n';
+    assert(lines == rows + 7);
+  }
 }
 
 int main() {
@@ -303,6 +352,7 @@ int main() {
   testFillMasksMatchWhatIsSent();
   testSchema();
   testProfile();
+  testSetup();
   testNoFix();
   testFixTypeNeedsGnssFixOk();
   testHeadingSpeedGate();
