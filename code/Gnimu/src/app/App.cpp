@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <stdio.h>
 
+#include "../core/ConsoleHelp.h"
 #include "../core/DeviceId.h"
 #include "../platform/BatteryPort.h"
 #include "../platform/Board.h"
@@ -117,17 +118,17 @@ void App::begin() {
     }
   }
   scheduler_.start();
-  // Separate lines: together they'd pass Console::log's 160-character limit.
   console_.log("%s.", stateName(machine_.state()));
+  // The command help, a log line per line, so the event log keeps it too.
   // O only where System OFF exists: elsewhere it just says it isn't available.
-  console_.log("Commands end with Enter: D = report, C = clear statistics counters, V = version, "
-               "T = re-trim IMU, R = restart, G = reset GNSS%s.",
-               board::kHasBattery ? ", O = System OFF" : "");
-  console_.log("L = 1s status on/off (up to %lu lines), N = N status reports (0-%lu).",
-               static_cast<unsigned long>(config::kStatusMaxCount),
-               static_cast<unsigned long>(config::kStatusMaxCount));
-  console_.log("E = event log (E n = its last n lines), P = protocol setup for an app.");
-  if (kBonding) console_.log("S = BLE bond status, B = open the bonding window, U = forget every bond.");
+  static_assert(config::kConfirmWindowMs == 10000, "the help says G and U take two presses within 10 s");
+  char help[640];
+  const size_t helpLen = formatConsoleHelp(help, sizeof(help), config::kStatusMaxCount, board::kHasBattery, kBonding);
+  for (size_t start = 0, i = 0; i < helpLen; i++) {
+    if (help[i] != '\n') continue;
+    console_.log("%.*s", static_cast<int>(i - start), help + start);
+    start = i + 1;
+  }
 }
 
 const BatteryStatus* App::batteryStatus() const {

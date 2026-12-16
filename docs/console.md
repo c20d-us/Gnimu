@@ -128,9 +128,14 @@ Job ble: every 10000 us, budget 2000 us
 Job led: every 25000 us, budget 500 us
 Job console: every 10000 us, budget 2000 us
 Running.
-Commands end with Enter: D = report, C = clear statistics counters, V = version, T = re-trim IMU, R = restart, G = reset GNSS.
-L = 1s status on/off (up to 3600 lines), N = N status reports (0-3600).
-E = event log (E n = its last n lines), P = protocol setup for an app.
+Commands, each ended by Enter:
+  D report, E event log (E n: the last n), V version, P protocol
+  S BLE bonding: this phone's bond, the window, the bonds kept
+  A number 0-3600: that many status lines, one a second; 0 stops
+  USB or BLE Control: C clear counters, T re-trim IMU, R restart,
+  G reset GNSS, B bonding window, U forget bonds;
+    G and U go ahead when sent twice within 10 s
+  USB only: L status on/off (up to 3600 lines)
 ```
 
 </details>
@@ -206,9 +211,14 @@ Job ble: every 10000 us, budget 2000 us
 Job led: every 25000 us, budget 500 us
 Job console: every 10000 us, budget 2000 us
 Running.
-Commands end with Enter: D = report, C = clear statistics counters, V = version, T = re-trim IMU, R = restart, G = reset GNSS, O = System OFF.
-L = 1s status on/off (up to 3600 lines), N = N status reports (0-3600).
-E = event log (E n = its last n lines), P = protocol setup for an app.
+Commands, each ended by Enter:
+  D report, E event log (E n: the last n), V version, P protocol
+  S BLE bonding: this phone's bond, the window, the bonds kept
+  A number 0-3600: that many status lines, one a second; 0 stops
+  USB or BLE Control: C clear counters, T re-trim IMU, R restart,
+  G reset GNSS, O System OFF, B bonding window, U forget bonds;
+    G and U go ahead when sent twice within 10 s
+  USB only: L status on/off (up to 3600 lines)
 ```
 
 </details>
