@@ -16,7 +16,7 @@ jobs:
   host-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: tests/run.sh
 
   compile:
@@ -27,7 +27,7 @@ jobs:
       matrix:
         board: [esp32, nrf52840]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: arduino/setup-arduino-cli@v2
@@ -39,7 +39,7 @@ jobs:
       - name: Install libraries
         run: |
           arduino-cli lib install "SparkFun u-blox GNSS v3@3.1.15"
-          arduino-cli lib install "Seeed Arduino LSM6DS3@2.0.7"
+          arduino-cli lib install "Seeed Arduino LSM6DS3@2.0.8"
       - name: Install nRF DFU packaging tool
         if: matrix.board == 'nrf52840'
         run: |

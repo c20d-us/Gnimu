@@ -6,10 +6,10 @@ Frame v1 is still in progress, so the layout can change until it's published.
 
 ## Building it
 
-The Gnimu protocol is a [protocol profile](configuration.md#build-variants), so a build speaks either it or RaceBox, not both:
+The Gnimu protocol is the default [protocol profile](configuration.md#build-variants), so a build with no `--protocol` speaks it. A build speaks either it or RaceBox, not both:
 
 ```bash
-scripts/flash.sh nrf52840 --build --protocol gnimu
+scripts/flash.sh nrf52840 --build
 ```
 
 The device then advertises as `Gnimu` followed by its 10-digit device ID.

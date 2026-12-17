@@ -161,14 +161,14 @@ Keep every constant the copied file defines. A missing one fails the build with 
 
 | Profile | Protocol |
 |---|---|
+| `gnimu` | The default. The [Gnimu protocol](gnimu-protocol.md), the Gnimu family's own open format. Advertises as `Gnimu`. |
 | `racebox` | The RaceBox data protocol, for apps that read RaceBox devices. Advertises as `Gnimu-RB`. |
-| `gnimu` | The [Gnimu protocol](gnimu-protocol.md), the Gnimu family's own open format. Advertises as `Gnimu`. |
 
 [RaceChrono DIY](https://github.com/aollin/racechrono-ble-diy-device) is planned.
 
 ### Arduino IDE
 
-The IDE can't pass options, so it builds the defaults. To build another profile there, change the default: the `GNIMU_HARDWARE_DEFAULT` line in the board's `BoardConfig.h` (for example `"nrf52840/hardware/classic.h"`), or `GNIMU_PROTOCOL_FILE` in `Config.h`. Or edit the default profile itself. Edits like these show as `-dirty` on the version in a command-line build, but an IDE build doesn't record that either way.
+The IDE can't pass options, so it builds the defaults. To build another profile there, change the default: the `GNIMU_HARDWARE_DEFAULT` line in the board's `BoardConfig.h` (for example `"nrf52840/hardware/classic.h"`), or `GNIMU_PROTOCOL_FILE` in `Config.h` (`"src/variants/protocol/racebox.h"` for a RaceBox build). Or edit the default profile itself. Edits like these show as `-dirty` on the version in a command-line build, but an IDE build doesn't record that either way.
 
 ---
 

@@ -17,9 +17,9 @@
 // protocol, not the board, decides whether the IMU is sampled at all; a
 // RaceChrono build ignores even an onboard IMU. The choices are the files in
 // src/variants/protocol/. scripts/build.sh picks one with --protocol; any
-// other build uses RaceBox.
+// other build uses the Gnimu protocol.
 #ifndef GNIMU_PROTOCOL_FILE
-#define GNIMU_PROTOCOL_FILE "src/variants/protocol/racebox.h"
+#define GNIMU_PROTOCOL_FILE "src/variants/protocol/gnimu.h"
 #endif
 #include GNIMU_PROTOCOL_FILE
 

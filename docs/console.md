@@ -227,7 +227,7 @@ Commands, each ended by Enter:
 
 The `BUILD` line identifies the firmware. See [the build stamp](building.md#the-build-stamp) for why an Arduino IDE build shows placeholders in it.
 
-The **device ID** is a 10-digit number derived from the chip's own hardware ID. It is the same on every boot and different on every board, and it is the number in the BLE name the device advertises: `Gnimu-RB <device ID>`.
+The **device ID** is a 10-digit number derived from the chip's own hardware ID. It is the same on every boot and different on every board, and it is the number in the BLE name the device advertises: `Gnimu <device ID>`, or `Gnimu-RB <device ID>` on a RaceBox build.
 
 ### GNSS settings
 

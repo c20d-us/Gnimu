@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 esp32_core="esp32:esp32@3.3.12"
 seeed_core="Seeeduino:nrf52@1.1.13"
-libs=("SparkFun u-blox GNSS v3@3.1.15" "Seeed Arduino LSM6DS3@2.0.7")
+libs=("SparkFun u-blox GNSS v3@3.1.15" "Seeed Arduino LSM6DS3@2.0.8")
 
 problems=0
 problem() {

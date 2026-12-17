@@ -23,7 +23,7 @@ These are the versions the firmware is built and tested against. Newer ones will
 | esp32 board package | 3.3.12 |
 | Seeed nRF52 Boards | 1.1.13 |
 | SparkFun u-blox GNSS v3 | 3.1.15 |
-| Seeed Arduino LSM6DS3 | 2.0.7 |
+| Seeed Arduino LSM6DS3 | 2.0.8 |
 
 > [!IMPORTANT]
 > **Use "Seeed nRF52 Boards", not "Seeed nRF52 mbed-enabled Boards".** The mbed-enabled package lacks the Bluefruit BLE stack this firmware uses.
@@ -80,11 +80,11 @@ scripts/build.sh            # both boards
 scripts/build.sh esp32      # one board
 scripts/build.sh nrf52840
 scripts/build.sh nrf52840 --hardware classic   # Classic nRF52840 wiring and IMU axes
-scripts/build.sh nrf52840 --protocol gnimu     # the Gnimu protocol instead of RaceBox
+scripts/build.sh nrf52840 --protocol racebox   # the RaceBox protocol instead of Gnimu
 scripts/build.sh --matrix                      # every board and profile combination
 ```
 
-`--hardware <name>` and `--protocol <name>` choose the build's [profiles](configuration.md#build-variants): small header files that hold the pins, the IMU mounting and the protocol. Hardware profiles belong to a board, so name the board with `--hardware`. Left out, the build uses the defaults. The choice is passed to the compiler as a flag, so no file is modified, and a build from a clean tagged commit has no `-dirty` on its version whichever profile you pick.
+`--hardware <name>` and `--protocol <name>` choose the build's [profiles](configuration.md#build-variants): small header files that hold the pins, the IMU mounting and the protocol. Hardware profiles belong to a board, so name the board with `--hardware`. Left out, the build uses the defaults: the board's own hardware profile and the Gnimu protocol. The choice is passed to the compiler as a flag, so no file is modified, and a build from a clean tagged commit has no `-dirty` on its version whichever profile you pick.
 
 The script:
 
