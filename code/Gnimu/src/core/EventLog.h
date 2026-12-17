@@ -56,12 +56,12 @@ class EventLog {
       const int n = snprintf(note, sizeof(note), "%10lu.%03lu  (repeated %lu more times)",
                              static_cast<unsigned long>(lastRepeatMs_ / 1000),
                              static_cast<unsigned long>(lastRepeatMs_ % 1000), static_cast<unsigned long>(repeats_));
-      visit(note, n > 0 ? static_cast<size_t>(n) : 0);
+      visit(note, written(n, sizeof(note)));
     }
     if (dropped_ > 0 && lastN == 0) {
       char note[48];
       const int n = snprintf(note, sizeof(note), "(%lu older lines dropped)", static_cast<unsigned long>(dropped_));
-      visit(note, n > 0 ? static_cast<size_t>(n) : 0);
+      visit(note, written(n, sizeof(note)));
     }
   }
 
@@ -70,6 +70,13 @@ class EventLog {
   uint32_t dropped() const { return dropped_; }
 
  private:
+  // The bytes snprintf actually wrote into a `cap`-byte buffer: its return is
+  // the untruncated length, which can run past the buffer.
+  static size_t written(int n, size_t cap) {
+    if (n <= 0) return 0;
+    return static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : cap - 1;
+  }
+
   static size_t stamp(char* out, uint32_t ms, const char* text, size_t len) {
     const int n = snprintf(out, kMaxLine, "%10lu.%03lu  ", static_cast<unsigned long>(ms / 1000),
                            static_cast<unsigned long>(ms % 1000));
@@ -87,7 +94,7 @@ class EventLog {
     char text[48];
     const int t = snprintf(text, sizeof(text), "(repeated %lu more times)", static_cast<unsigned long>(repeats_));
     repeats_ = 0;
-    store(line, stamp(line, lastRepeatMs_, text, t > 0 ? static_cast<size_t>(t) : 0));
+    store(line, stamp(line, lastRepeatMs_, text, written(t, sizeof(text))));
   }
 
   // A stamped line, ending in '\n': into the boot area while there's room
