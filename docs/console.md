@@ -71,7 +71,7 @@ Device ID: 0301821570
 Config: board esp32, hardware Reference
 Config: GNSS GPS+Galileo, 20 Hz, automotive, min elevation 5°
 Config: IMU axes X=+x Y=+y Z=+z, smoothing accel 0.33 gyro 0.33
-Config: BLE RaceBox, name "Gnimu-RB 0301821570", TX power -12 dBm
+Config: BLE RaceBox, name "Gnimu 0301821570", TX power -12 dBm
 Gnimu starting
 Reset: power-on
 Watchdog: 5000 ms ✅
@@ -118,7 +118,7 @@ GNSS: PVT callback and auto PVT output enabled ✅
 IMU: MPU-6050 detected ✅
 IMU: configured, 4g 500deg/s ✅
 BLE: TX power -12 dBm (advertising and connected) ✅
-BLE: advertising as "Gnimu-RB 0301821570" ✅
+BLE: advertising as "Gnimu 0301821570" ✅
 Clock: crystal ✅
 Job gnss: every 1000 us, budget 4000 us
 Job imu: every 10000 us, budget 1000 us
@@ -149,7 +149,7 @@ Device ID: 1120954722
 Config: board nrf52840, hardware V2
 Config: GNSS GPS+Galileo, 20 Hz, automotive, min elevation 5°
 Config: IMU axes X=+x Y=+y Z=+z, smoothing accel 0.33 gyro 0.33
-Config: BLE RaceBox, name "Gnimu-RB 1120954722", TX power -12 dBm
+Config: BLE RaceBox, name "Gnimu 1120954722", TX power -12 dBm
 Config: battery cutoff 3.30V, critical 3.35V, warning 3.40V, 100% at 4.10V, charged at 4.10V
 Gnimu starting
 Reset: software (Power: switch on)
@@ -201,7 +201,7 @@ GNSS: PVT callback and auto PVT output enabled ✅
 IMU: LSM6DS3TR-C detected ✅
 IMU: configured, 4g 500deg/s ✅
 BLE: TX power -12 dBm ✅
-BLE: advertising as "Gnimu-RB 1120954722" ✅
+BLE: advertising as "Gnimu 1120954722" ✅
 Clock: crystal ✅
 Job gnss: every 1000 us, budget 4000 us
 Job imu: every 10000 us, budget 1000 us
@@ -227,7 +227,7 @@ Commands, each ended by Enter:
 
 The `BUILD` line identifies the firmware. See [the build stamp](building.md#the-build-stamp) for why an Arduino IDE build shows placeholders in it.
 
-The **device ID** is a 10-digit number derived from the chip's own hardware ID. It is the same on every boot and different on every board, and it is the number in the BLE name the device advertises: `Gnimu <device ID>`, or `Gnimu-RB <device ID>` on a RaceBox build.
+The **device ID** is a 10-digit number derived from the chip's own hardware ID. It is the same on every boot and different on every board, and it is the number in the BLE name the device advertises: `Gnimu <device ID>`.
 
 ### GNSS settings
 
@@ -297,7 +297,7 @@ GNSS clock: 192 MHz
 Config: board nrf52840, hardware V2
 Config: GNSS GPS+Galileo, 20 Hz, automotive, min elevation 5°
 Config: IMU axes X=+x Y=+y Z=+z, smoothing accel 0.33 gyro 0.33
-Config: BLE RaceBox, name "Gnimu-RB 1120954722", TX power -12 dBm
+Config: BLE RaceBox, name "Gnimu 1120954722", TX power -12 dBm
 Config: battery cutoff 3.30V, critical 3.35V, warning 3.40V, 100% at 4.10V, charged at 4.10V
 ```
 

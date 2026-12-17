@@ -57,7 +57,7 @@ The advertised BLE name is `kBleNamePrefix` followed by a 10-digit ID derived fr
 
 | Setting | Default | What it does |
 |---|---|---|
-| `kBleNamePrefix` | The protocol's own | The advertised-name prefix, up to 20 characters: `Gnimu-RB` for RaceBox builds, `Gnimu` for Gnimu-protocol builds. Some apps pick devices out of a scan by the name they expect, so if yours does, replace `kProtocolNamePrefix` in this line with a string such as `"MyGnimu"`. |
+| `kBleNamePrefix` | `"Gnimu"` | The advertised-name prefix, up to 20 characters. It is the same for every protocol: apps that need to know which protocol a device speaks can tell from the BLE service it advertises. Some apps pick devices out of a scan by the name they expect, so if yours does, set this to the name it looks for. |
 | `kBleManufacturer` | `"Gnimu Labs"` | The Device Information manufacturer string. |
 
 ---
@@ -161,8 +161,8 @@ Keep every constant the copied file defines. A missing one fails the build with 
 
 | Profile | Protocol |
 |---|---|
-| `gnimu` | The default. The [Gnimu protocol](gnimu-protocol.md), the Gnimu family's own open format. Advertises as `Gnimu`. |
-| `racebox` | The RaceBox data protocol, for apps that read RaceBox devices. Advertises as `Gnimu-RB`. |
+| `gnimu` | The default. The [Gnimu protocol](gnimu-protocol.md), the Gnimu family's own open format. |
+| `racebox` | The RaceBox data protocol, for apps that read RaceBox devices. |
 
 [RaceChrono DIY](https://github.com/aollin/racechrono-ble-diy-device) is planned.
 

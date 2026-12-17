@@ -22,14 +22,12 @@ It's a low-cost, hackable platform for experimenting with microprocessors, GNSS 
 I originally started this project as a streaming GNSS+IMU telemetry source for use with the [AutoX Data Logger for iOS](https://autoxdrivermod.com) app, which reads telemetry from RaceBox devices.
 
 I pronounce the project name as "nigh-mew," though I have no strong opinion on how anyone else should pronounce it.
-> [!NOTE]
-> **Two protocol options.** A build streams one of two protocols, currently chosen at build time: the [Gnimu protocol](docs/gnimu-protocol.md) (the default), a purpose-built, open telemetry format for the Gnimu family of devices, specified in [Gnimu-protocol](https://github.com/c20d-us/Gnimu-protocol), or the RaceBox data protocol, for apps that read RaceBox devices ([how to build it](docs/building.md#command-line)). [RaceChrono DIY](https://github.com/aollin/racechrono-ble-diy-device) is the another protocol option that I intend to implement at some point.
 
 > [!NOTE]
-> **The advertised name.** The device advertises as `Gnimu` (Gnimu-protocol builds, the default) or `Gnimu-RB` (RaceBox emulation builds), followed by a device-unique 10-digit ID. Some apps pick devices out of a BLE scan by the name they expect. If the app you use does this, you'll need to set `kBleNamePrefix` and `kBleManufacturer` appropriately in [`Config.h`](code/Gnimu/Config.h) or the app will not see the device.
+> **The advertised name.** The device advertises as `Gnimu` followed by a device-unique 10-digit ID, whichever protocol it was built for. Some apps pick devices out of a BLE scan by the name they expect. If the app you use does this, you'll need to set `kBleNamePrefix` and `kBleManufacturer` appropriately in [`Config.h`](code/Gnimu/Config.h) or the app will not see the device.
 
 > [!NOTE]
-> **Archived original firmware?** The first generation of Gnimu, including the OLED build, now lives in [`classic/`](classic/README.md). It still works, but it is deprecated and will no longer receive updates or fixes. See [Gnimu Classic](#gnimu-classic) below.
+> **Original firmware** The first generation of Gnimu, including the OLED build, now lives in [`classic/`](classic/README.md). It still works, but it is deprecated and will no longer receive updates or fixes. See [Gnimu Classic](#gnimu-classic) below.
 
 > [!IMPORTANT]
 > **Unofficial project.** This is an independent and non-commercial implementation. It is **not affiliated with, endorsed by, or supported by RaceBox.** "RaceBox" and related marks belong to their respective owner, and are used here only to describe the protocol this firmware is compatible with. Use this code for learning and personal purposes only, and at your own risk. Do not use this code to impersonate a genuine device for any commercial or fraudulent purpose.
