@@ -134,16 +134,6 @@ classic/                 The original firmware, deprecated (see below)
 
 ---
 
-## Gnimu Classic
-
-[`classic/`](classic/README.md) holds the original Gnimu firmware, final at version 1.2.1, with all of its documentation, build photos, and diagnostic sketches: the ESP32, nRF52840, and nRF52840-OLED variants.
-
-**Classic still works** on the hardware it was written for, and you're welcome to keep using it. It is, however, **deprecated**: it no longer receives updates or fixes, and new builds should use the firmware in this README. If you have a Classic build and want to move it over, see [Migrating from Classic](docs/migrating-from-classic.md).
-
-The repository as it was before the reorganization is preserved at the [`classic-final`](https://github.com/c20d-us/Gnimu/tree/classic-final) tag.
-
----
-
 ## Acknowledgments & Origins
 
 The original Gnimu began as a derivative of [**Anchit Chandra Sekhar's RaceBox Mini emulator**](https://github.com/anchit92/Open-Source-RaceBox-mini-Emulator), and that lineage continues in [Classic](classic/README.md). The current firmware is a ground-up rewrite that shares no code with it, but I am grateful to the original author for the implementation that started me down the road on this project.
