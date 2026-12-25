@@ -58,7 +58,7 @@ constexpr int kBleTxPowerDbm = -12;
 // Device Information model string. It is the same whatever the protocol: apps
 // tell the protocol from the advertised service, not the name. Some apps pick
 // devices out of a scan by the name they expect, so set the name they look for
-// if yours does. Up to 20 characters.
+// if yours does. Up to 15 characters.
 constexpr char kBleNamePrefix[] = "Gnimu";
 // Device Information manufacturer string.
 constexpr char kBleManufacturer[] = "Gnimu Labs";
