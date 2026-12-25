@@ -234,7 +234,6 @@ bool BleEsp32::begin(const BleProfile& p, const char* name, const char* serial, 
 
     BLEAdvertising* adv = BLEDevice::getAdvertising();
     adv->addServiceUUID(p.advertisedServiceUuid);
-    adv->addServiceUUID(kDeviceInfoUuid);
     adv->setScanResponse(true);
     built_ = true;
   }

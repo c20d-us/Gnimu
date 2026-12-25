@@ -205,7 +205,15 @@ bool BleNrf::begin(const BleProfile& p, const char* name, const char* serial, Co
 
     Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
     Bluefruit.Advertising.addTxPower();
-    Bluefruit.Advertising.addUuid(BLEUuid(p.advertisedServiceUuid));
+    // Begun first: a BLEUuid made from text has no bytes until then, and
+    // addUuid() leaves such a one out yet returns true. So check the packet grew.
+    BLEUuid service(p.advertisedServiceUuid);
+    service.begin();
+    const uint8_t before = Bluefruit.Advertising.count();
+    Bluefruit.Advertising.addUuid(service);
+    if (Bluefruit.Advertising.count() == before) {
+      log.log("BLE: service UUID not advertised \xE2\x9D\x8C");
+    }
     // A 128-bit service UUID nearly fills the 31-byte advertising packet, so
     // the full name goes in the scan response.
     Bluefruit.ScanResponse.addName();

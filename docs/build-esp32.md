@@ -14,7 +14,8 @@ This page covers the hardware. For the software side, see [Building and flashing
 - Reads a live [**GNSS fix**](https://en.wikipedia.org/wiki/Satellite_navigation) (position, altitude, speed, heading, accuracy, fix status, satellite count) from a u-blox GNSS receiver.
 - Reads **acceleration and rotation** from a 6-axis [**IMU**](https://en.wikipedia.org/wiki/Inertial_measurement_unit) at 100Hz, levels it and removes gyro bias with a calibration learned while stationary, and smooths it.
 - Packs the GNSS and IMU data into a **RaceBox Data Message** and streams it over **BLE** to a compatible telemetry app, one packet per GNSS update.
-- Advertises a BLE **Device Information Service** (model, serial, firmware, hardware, manufacturer) so apps can identify and pair with it.
+- Advertises its protocol's BLE service, so apps can tell which protocol it speaks before connecting.
+- Provides a BLE **Device Information Service** (model, serial, firmware, hardware, manufacturer) so apps can identify and pair with it.
 - Reports what it's doing over **USB serial**: a boot log, an on-demand diagnostics report, and an optional 1Hz status line.
 
 ```mermaid

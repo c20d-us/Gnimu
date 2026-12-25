@@ -22,7 +22,8 @@ This page covers the hardware. For the software side, see [Building and flashing
 - Reads **acceleration and rotation** from the XIAO's **onboard 6-axis IMU** (LSM6DS3TR-C) at 100Hz, levels it and removes gyro bias with a calibration learned while stationary, and smooths it.
 - Packs the GNSS and IMU data into a **RaceBox Data Message** and streams it over **BLE** to a compatible telemetry app, one packet per GNSS update.
 - **Runs on battery.** Reads its own LiPo voltage, reports state of charge and charging status in the RaceBox protocol's battery byte, and enforces a **firmware low-voltage cutoff** to protect the cell.
-- Advertises a BLE **Device Information Service** and a **Battery Service**, so apps can identify it, pair with it, and display the cell's state.
+- Advertises its protocol's BLE service, so apps can tell which protocol it speaks before connecting.
+- Provides a BLE **Device Information Service** and a **Battery Service**, so apps can identify it, pair with it, and display the cell's state.
 - Drives an **RGB status LED** for advertising, connected, low battery, charging, and faults.
 - Reports what it's doing over **USB serial**: a boot log, an on-demand diagnostics report, and an optional 1Hz status line.
 

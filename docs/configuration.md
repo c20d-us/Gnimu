@@ -57,7 +57,7 @@ The advertised BLE name is `kBleNamePrefix` followed by a 10-digit ID derived fr
 
 | Setting | Default | What it does |
 |---|---|---|
-| `kBleNamePrefix` | `"Gnimu"` | The advertised-name prefix, up to 20 characters. It is the same for every protocol: apps that need to know which protocol a device speaks can tell from the BLE service it advertises. Some apps pick devices out of a scan by the name they expect, so if yours does, set this to the name it looks for. |
+| `kBleNamePrefix` | `"Gnimu"` | The advertised-name prefix, up to 15 characters. It is the same for every protocol: apps that need to know which protocol a device speaks can tell from the BLE service it advertises. Some apps pick devices out of a scan by the name they expect, so if yours does, set this to the name it looks for. |
 | `kBleManufacturer` | `"Gnimu Labs"` | The Device Information manufacturer string. |
 
 ---

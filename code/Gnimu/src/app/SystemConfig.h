@@ -236,9 +236,11 @@ static_assert(kConstellationPriority[0] != kConstellationPriority[1] &&
                   kConstellationPriority[1] != kConstellationPriority[3] &&
                   kConstellationPriority[2] != kConstellationPriority[3],
               "constellation priority must list each system exactly once");
-static_assert(textLength(kBleNamePrefix) >= 1 && textLength(kBleNamePrefix) <= 20,
-              "BLE name prefix must be 1-20 characters so the advertised name "
-              "fits in 31 bytes");
+// The name goes in the 31-byte scan response: less 3 for the TX power the ESP32
+// adds, 2 for the name's header and 11 for the space and device ID, leaves 15.
+static_assert(textLength(kBleNamePrefix) >= 1 && textLength(kBleNamePrefix) <= 15,
+              "BLE name prefix must be 1-15 characters so the advertised name "
+              "fits in the scan response");
 static_assert(sizeof(kBleManufacturer) >= 2,
               "BLE manufacturer string must not be empty");
 static_assert(kGnssHeadingMinKmh >= 0.0f, "heading speed gate can't be negative");
